@@ -1,177 +1,88 @@
-# NHL Public Web API Guide for ESP32
+# NHL Public Web API Guide for ESP32 (`v1.1.0.24-beta`)
 
-This guide documents the modern NHL Web API endpoints (`api-web.nhle.com/v1`), their payload structures, game state progressions, situation codes, and memory-safe parsing strategies on the ESP32.
+This guide documents the NHL Web API endpoints (`api-web.nhle.com/v1`) used by [NhlClient.h](NHL_Goal_Light/NhlClient.h), their payload structures, game state progressions, streaming optimizations, and future `situationCode` reference.
 
 ---
 
 ## 1. API Architecture & Protocol
 
-The NHL modern Web API is publicly accessible over HTTPS:
 - **Base URL**: `https://api-web.nhle.com/v1`
-- **Authentication**: None required (public endpoints).
-- **Format**: JSON (UTF-8).
-- **HTTP Headers**:
-  - `User-Agent`: Set to a descriptive client identifier (e.g. `User-Agent: Rob-NHL-GoalLight/1.0`). Note that some endpoints block generic library user-agents like default `urllib` or return 403 if omitted.
-  - `Accept`: `application/json`
-  - `Accept-Encoding`: Ensure client requests uncompressed JSON (ESP32 lacks gzip streaming hardware decompression unless using `miniz`).
-
-> [!IMPORTANT]
-> **ESP32 TLS / SSL Verification**:
-> In Arduino ESP32, use `WiFiClientSecure`. To avoid device bricking when seasonal SSL certificates renew, use `client.setInsecure()` or use the ESP32 BearSSL cert bundle.
+- **Authentication**: None required (public JSON endpoints over HTTPS).
+- **ESP32 TLS**: Uses `WiFiClientSecure` with `client.setInsecure()` to avoid certificate expiration bricking.
+- **Headers**:
+  - `User-Agent`: `NHL-GoalLight/1.0` on `/club-schedule`, browser-style UA on `/play-by-play` and `/landing`.
+  - Cache-busting query parameter `?_={millis}` on live game endpoints plus `Date` and `Age` response header collection for Cloudflare edge diagnostics.
 
 ---
 
-## 2. Core Endpoints
+## 2. Endpoints Used in Firmware (`NhlClient.h`)
 
-### A. Team Weekly Schedule
+### A. Team Weekly Schedule (Game Discovery)
 ```http
 GET https://api-web.nhle.com/v1/club-schedule/{team_abbrev}/week/now
 ```
-- **Example**: `https://api-web.nhle.com/v1/club-schedule/NYR/week/now`
-- **Payload Size**: Compact (~2 KB to 8 KB).
-- **Usage**: Used in `IDLE` state once every 1–4 hours to determine if the selected team plays today and get the scheduled puck drop UTC timestamp (`startTimeUTC`).
-- **Key Fields**:
-  - `games[].id`: Integer game ID (e.g., `2025020845`).
-  - `games[].gameDate`: Hockey date (e.g., `"2026-10-16"`).
-  - `games[].startTimeUTC`: ISO-8601 UTC timestamp (e.g., `"2026-10-16T23:00:00Z"`).
-  - `games[].gameState`: Game state indicator (`FUT`, `PRE`, `LIVE`, `FINAL`).
-  - `games[].homeTeam.abbrev` & `awayTeam.abbrev`: Opponent and venue context.
+- **Example**: `https://api-web.nhle.com/v1/club-schedule/TOR/week/now`
+- **Usage**: Called when `gameId == 0`, `STATE_NO_GAME`, or `STATE_FINAL` (with no pending delay).
+- **Extracted Fields**: `id`, `gameState` (`FUT`, `PRE`, `LIVE`, `CRIT`, `FINAL`, `OFF`), `gameDate`, `startTimeUTC`, `homeTeam.abbrev`/`default`, `awayTeam.abbrev`/`default`, `venue.default`, and `tvBroadcasts[].network`.
 
 ---
 
-### B. Daily League Scoreboard
+### B. Live Play-by-Play Stream (Primary Live Polling)
 ```http
-GET https://api-web.nhle.com/v1/score/now
+GET https://api-web.nhle.com/v1/gamecenter/{gameId}/play-by-play?_={millis}
 ```
-- **Payload Size**: Medium (~15 KB to 35 KB depending on number of games).
-- **Usage**: Discovery of all games occurring right now across the league.
-- **Key Fields**:
-  - `games[].id`: 10-digit game identifier.
-  - `games[].gameState`: Current state.
-  - `games[].clock.timeRemaining`: Game clock (e.g., `"14:22"`).
-  - `games[].clock.inIntermission`: Boolean indicating period intermission.
-  - `games[].homeTeam.score` & `awayTeam.score`: Current score.
+- **Usage**: Polled every `3 s` during `LIVE`/`CRIT` play and every `15 s` during intermission.
+- **Memory-Safe Stream Interruption**:
+  - Rather than downloading the full 100–350 KB JSON payload, `NhlClient::pollBoxscore()` reads `1 KB` chunks, preserves the first `3000` bytes in `headBlock` (`gameState`, `homeTeam`, `awayTeam`, `periodDescriptor`, `clock`), and maintains a `4096`-byte `rolling` tail for recent play formatting.
+  - As soon as `],"rosterSpots":` appears in the stream, the HTTP socket is closed early (`http.end()`).
+- **Extracted Play Types (`formatPlayObject`)**: `goal`, `shot-on-goal`, `stoppage`, `penalty`, `faceoff`, `hit`, `blocked-shot`, `missed-shot`, `giveaway`, `takeaway`, `period-start`, and `period-end` (stored in a `6`-item `recentPlays` buffer for the Web Portal).
 
 ---
 
-### C. Live Boxscore
+### C. Gamecenter Landing (Automatic Fallback)
 ```http
-GET https://api-web.nhle.com/v1/gamecenter/{gameId}/boxscore
+GET https://api-web.nhle.com/v1/gamecenter/{gameId}/landing?_={millis}
 ```
-- **Example**: `https://api-web.nhle.com/v1/gamecenter/2025020845/boxscore`
-- **Payload Size**: Large (~40 KB to 120 KB).
-- **Usage**: Primary endpoint for high-frequency live polling (every 3–5 seconds during `LIVE`).
-- **Structure**:
-  ```json
-  {
-    "id": 2025020845,
-    "gameState": "LIVE",
-    "periodDescriptor": { "number": 2, "periodType": "REG" },
-    "clock": {
-      "timeRemaining": "08:45",
-      "secondsRemaining": 525,
-      "running": true,
-      "inIntermission": false
-    },
-    "awayTeam": {
-      "id": 3,
-      "abbrev": "NYR",
-      "score": 3,
-      "sog": 24
-    },
-    "homeTeam": {
-      "id": 6,
-      "abbrev": "BOS",
-      "score": 1,
-      "sog": 18
-    },
-    "playerByGameStats": { ... HUGE 80KB BLOCK ... }
-  }
-  ```
-- **Crucial ESP32 Optimization**: Because `homeTeam`, `awayTeam`, and `clock` appear *before* `playerByGameStats`, the ESP32 can stop reading the HTTP stream as soon as `playerByGameStats` is encountered!
+- **Usage**: Automatically called by `pollLandingFallback()` if `/play-by-play` returns a non-200 HTTP code or an incomplete `headBlock` (`< 200` bytes). Extracts `gameState`, team scores, `periodDescriptor`, and `clock`.
 
 ---
 
-### D. Play-By-Play (PBP)
-```http
-GET https://api-web.nhle.com/v1/gamecenter/{gameId}/play-by-play
-```
-- **Payload Size**: Very Large (~100 KB to 350 KB).
-- **Usage**: Used in `hockeygamebot` to extract detailed play info (goal scorer name, assists, penalty type, shot coordinates).
-- **For Goal Light**: Because the boxscore endpoint already provides `score`, using `/boxscore` with early termination uses 10x less memory and CPU than `/play-by-play`. If player name display is desired for Phase 3 (LCD display), PBP or Landing can be queried specifically when a goal is detected.
+### D. Reference Endpoints (`/boxscore` & `/score/now`)
+- `GET /v1/score/now` — League-wide daily scoreboard (~15–35 KB).
+- `GET /v1/gamecenter/{gameId}/boxscore` — Compact alternative to `/play-by-play` where `homeTeam`/`awayTeam`/`clock` precede `"playerByGameStats"`.
 
 ---
 
-## 3. Game State Lifecycle
-
-The NHL API uses standard state codes in `gameState`:
+## 3. Game State Lifecycle & Adaptive Polling
 
 ```mermaid
 stateDiagram-v2
-    FUT --> PRE: T - 30 minutes (Warmups)
-    PRE --> LIVE: Puck Drop
-    LIVE --> CRIT: Late 3rd Period (Tight game)
-    CRIT --> LIVE: Regulation ends tied
-    LIVE --> FINAL: Game Finished
-    CRIT --> FINAL: Game Finished
-    FINAL --> OFF: Officially verified by NHL
+    FUT --> PRE: Warmups (10m -> 15s poll)
+    PRE --> LIVE: Puck Drop (3s poll)
+    LIVE --> CRIT: Late Close Game (3s poll)
+    CRIT --> LIVE: Overtime / Tied
+    LIVE --> FINAL: Game Ended (TV Delay Hold -> 30m poll)
+    CRIT --> FINAL: Game Ended
+    FINAL --> OFF: Official Final
 ```
 
-- **`FUT` (Future)**: Game is scheduled. No score tracking needed.
-- **`PRE` (Pre-Game)**: Teams on ice for warmups; 20–30 minutes before puck drop. Ramp polling to 20 seconds.
-- **`LIVE` (In Progress)**: Clock running or stoppage in play. Poll every 3–4 seconds.
-- **`CRIT` (Critical)**: High-leverage end-of-game scenario (e.g. 1-goal game with under 2 minutes). Treat as `LIVE`.
-- **`FINAL` / `OFF`**: Game ended. Check if preferred team won, trigger victory fanfare if applicable, then enter long sleep.
+- **`STATE_NO_GAME`**: `30 min` | **`STATE_FUTURE`**: `10 min` | **`STATE_PREGAME`**: `15 s` | **`STATE_LIVE`**: `3 s` (`15 s` in intermission) | **`STATE_FINAL`**: `30 min`.
 
 ---
 
-## 4. Decoding Situation Codes (Power Plays & Empty Nets)
+## 4. Reference: Decoding `situationCode` (Planned Power Play Support)
 
-In modern NHL API data, each event and game state carries a 4-digit `situationCode`:
+In NHL API play-by-play and landing feeds, each event carries a 4-digit `situationCode` (`ABCD`) for future Power Play / Empty Net automation:
+- $\mathbf{A}$ = Away Goalie (`1` = in net, `0` = pulled)
+- $\mathbf{B}$ = Away Skaters (`3–6`)
+- $\mathbf{C}$ = Home Skaters (`3–6`)
+- $\mathbf{D}$ = Home Goalie (`1` = in net, `0` = pulled)
 
-$$\text{Format: } \mathbf{ABCD}$$
-
-Where:
-- $\mathbf{A}$ = Away Goalie Present (`1` = in net, `0` = pulled / empty net)
-- $\mathbf{B}$ = Away Skaters on Ice (`3`, `4`, `5`, or `6`)
-- $\mathbf{C}$ = Home Skaters on Ice (`3`, `4`, `5`, or `6`)
-- $\mathbf{D}$ = Home Goalie Present (`1` = in net, `0` = pulled / empty net)
-
-### Common Situation Codes:
-
-| Code | Situation | Away Status | Home Status | Light Action |
-| :--- | :--- | :--- | :--- | :--- |
-| `1551` | Standard Even Strength | 5 skaters + goalie | 5 skaters + goalie | Normal mode |
-| `1451` | Power Play for Home Team | 4 skaters + goalie (PK) | 5 skaters + goalie (PP) | Home PP amber strobe |
-| `1541` | Power Play for Away Team | 5 skaters + goalie (PP) | 4 skaters + goalie (PK) | Away PP amber strobe |
-| `1560` | Empty Net (Home pulled goalie)| 5 skaters + goalie | 6 skaters, NO goalie | High-alert pulse |
-| `0651` | Empty Net (Away pulled goalie)| 6 skaters, NO goalie | 5 skaters + goalie | High-alert pulse |
-| `1331` | 3-on-3 Overtime | 3 skaters + goalie | 3 skaters + goalie | Intense tension pulse |
-
----
-
-## 5. Memory-Safe Stream Parsing on ESP32
-
-### Technique 1: Stream Interruption (As seen in Reference Pastebin)
-Instead of buffering the entire HTTP payload:
-```cpp
-// Stop downloading bytes when marker is matched
-String payload = httpGetUntilInteractive(boxscoreUrl, "\"playerByGameStats\"");
-```
-
-### Technique 2: ArduinoJson 7 Filtering
-Using `DeserializationOption::Filter`, ArduinoJson ignores all keys not in the filter structure:
-```cpp
-JsonDocument filter;
-filter["gameState"] = true;
-filter["clock"]["timeRemaining"] = true;
-filter["clock"]["inIntermission"] = true;
-filter["homeTeam"]["abbrev"] = true;
-filter["homeTeam"]["score"] = true;
-filter["awayTeam"]["abbrev"] = true;
-filter["awayTeam"]["score"] = true;
-
-JsonDocument doc;
-deserializeJson(doc, httpStream, DeserializationOption::Filter(filter));
-```
-*Result*: Even a 100KB payload only allocates ~300 bytes of RAM!
+| Code | Situation | Away | Home |
+| :--- | :--- | :--- | :--- |
+| `1551` | Even Strength | 5 skaters + G | 5 skaters + G |
+| `1451` | Home Power Play | 4 skaters + G | 5 skaters + G |
+| `1541` | Away Power Play | 5 skaters + G | 4 skaters + G |
+| `1560` | Home Empty Net | 5 skaters + G | 6 skaters, no G |
+| `0651` | Away Empty Net | 6 skaters, no G | 5 skaters + G |
+| `1331` | 3-on-3 Overtime | 3 skaters + G | 3 skaters + G |

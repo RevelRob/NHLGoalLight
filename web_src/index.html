@@ -1,0 +1,2408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>NHL Goal Light</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NHL Goal Light">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#0d1117">
+<link rel="manifest" href="/manifest.json">
+<style>
+:root {
+  --bg: #0d1117;
+  --card-bg: rgba(22, 27, 34, 0.88);
+  --card-inner: #161b22;
+  --border: rgba(255, 255, 255, 0.12);
+  --text: #f0f6fc;
+  --text-muted: #8b949e;
+  --accent: #e63946;
+  --accent-glow: rgba(230, 57, 70, 0.35);
+  --btn-bg: #21262d;
+  --btn-hover: #30363d;
+  --success: #2ea043;
+  --gold: #d4a373;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(96px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  min-height: 100vh;
+  -webkit-tap-highlight-color: transparent;
+}
+.container { width: 100%; max-width: 540px; display: flex; flex-direction: column; gap: 14px; }
+.header { text-align: center; padding: 6px 0 2px 0; }
+.header h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.5px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.badge-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.badge { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 4px 10px; border-radius: 12px; background: var(--border); color: var(--text-muted); transition: all 0.3s ease; }
+.badge.live { background: #e63946; color: #fff; box-shadow: 0 0 12px var(--accent-glow); }
+.badge.pp { background: rgba(255, 180, 0, 0.18); color: #ffd166; border: 1px solid rgba(255, 180, 0, 0.45); }
+.nav-bar {
+  display: flex; background: var(--card-inner); border: 1px solid var(--border); border-radius: 14px; padding: 4px; gap: 4px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.3); position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 100;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.nav-tab {
+  flex: 1; padding: 9px 4px; font-size: 0.78rem; font-weight: 700; text-align: center; background: transparent; border: none;
+  color: var(--text-muted); border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  transition: all 0.2s ease; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+.nav-tab .tab-icon { font-size: 1.05rem; pointer-events: none; }
+.nav-tab.active { background: var(--btn-bg); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.08); }
+.tab-page { display: none; flex-direction: column; gap: 14px; }
+.tab-page.active { display: flex; }
+.card {
+  background: var(--card-bg); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+}
+.card h2 {
+  font-size: 0.92rem; font-weight: 700; margin-bottom: 14px; color: var(--text-muted); text-transform: uppercase;
+  letter-spacing: 0.8px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.form-group { margin-bottom: 14px; }
+.form-group:last-child { margin-bottom: 0; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+label { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+.helper-text { font-size: 0.76rem; color: var(--text-muted); margin-top: 5px; line-height: 1.35; }
+select, input[type="text"], input[type="password"], input[type="number"] {
+  width: 100%; background: #11141a; border: 1px solid var(--border); color: var(--text); padding: 10px 12px;
+  border-radius: 8px; font-size: 0.92rem; outline: none; transition: border-color 0.2s;
+}
+select:focus, input:focus { border-color: var(--accent); }
+.slider-container { display: flex; align-items: center; gap: 12px; }
+input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; height: 6px; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+button {
+  flex: 1; padding: 11px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--btn-bg);
+  color: var(--text); font-size: 0.86rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease;
+  display: flex; align-items: center; justify-content: center; gap: 6px; user-select: none; -webkit-user-select: none;
+}
+button:hover { background: var(--btn-hover); }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 700; }
+button.primary:hover { opacity: 0.92; }
+button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--success); color: #7ee787; }
+.checkbox-row {
+  display: flex; align-items: flex-start; gap: 12px; margin-bottom: 10px; font-size: 0.88rem; cursor: pointer;
+  padding: 9px 10px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); transition: background 0.2s;
+}
+.checkbox-row:last-child { margin-bottom: 0; }
+.checkbox-row:hover { background: rgba(255,255,255,0.06); }
+.checkbox-row input { accent-color: var(--accent); width: 18px; height: 18px; margin-top: 2px; flex: none; }
+.chk-text { display: flex; flex-direction: column; gap: 2px; }
+.chk-title { font-weight: 600; }
+.chk-desc { font-size: 0.75rem; color: var(--text-muted); line-height: 1.3; }
+.score-card {
+  display: flex; align-items: center; justify-content: space-around;
+  background: linear-gradient(135deg, rgba(255,255,255,0.04), rgba(0,0,0,0.3));
+  border: 1px solid var(--border); border-radius: 14px; padding: 16px 8px; margin-bottom: 8px; text-align: center;
+}
+.team-box { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.team-abbrev { font-size: 1.25rem; font-weight: 800; letter-spacing: 0.5px; }
+.team-score { font-size: 2.2rem; font-weight: 900; line-height: 1; color: var(--text); }
+.score-vs { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.game-period-pill { font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 8px; background: var(--btn-bg); border: 1px solid var(--border); }
+.preset-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.preset-btn { flex: 1; min-width: 100px; padding: 7px 10px; font-size: 0.76rem; background: #11141a; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; text-align: center; }
+.preset-btn:hover { background: var(--btn-hover); }
+.view-toggle { display: inline-flex; background: var(--card-inner); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
+.view-toggle-btn { flex: none; padding: 4px 9px; font-size: 0.72rem; font-weight: 700; background: transparent; border: none; color: var(--text-muted); border-radius: 6px; cursor: pointer; }
+.view-toggle-btn.active { background: var(--btn-hover); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
+.ring-preview-container {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 12px; background: #0b0f14; border-radius: 12px; border: 1px solid var(--border); margin-top: 10px;
+}
+#ringCanvas, .event-canvas { width: 240px; height: 170px; max-width: 100%; }
+.last-play-box { background: #11141a; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+.last-play-title { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
+.last-play-text { font-size: 0.92rem; font-weight: 700; color: var(--text); line-height: 1.35; }
+.sync-clock-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.sync-clock-card { background: #11141a; border: 1px solid var(--border); border-radius: 10px; padding: 12px 10px; text-align: center; }
+.sync-clock-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 700; }
+.sync-clock-time { font-size: 1.45rem; font-weight: 800; color: var(--text); margin: 4px 0 2px 0; }
+.sync-clock-sub { font-size: 0.72rem; color: var(--text-muted); }
+.btn-toggle-drawer {
+  background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px;
+  font-size: 0.76rem; font-weight: 600; color: var(--text-muted); cursor: pointer; display: inline-flex; align-items: center;
+  justify-content: space-between; width: 100%; margin-top: 8px;
+}
+.btn-toggle-drawer:hover { background: var(--btn-bg); color: var(--text); }
+.event-drawer { margin-top: 8px; animation: fadeInDrawer 0.2s ease-out; }
+@keyframes fadeInDrawer { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+.drawer-caption { font-size: 0.74rem; color: var(--text-muted); margin-top: 6px; text-align: center; }
+.pill-info { font-size: 0.74rem; font-weight: 700; padding: 3px 9px; border-radius: 10px; background: rgba(88,166,255,0.14); color: #79c0ff; border: 1px solid rgba(88,166,255,0.3); }
+.pill-warn { background: rgba(230,57,70,0.18); color: #ff7b72; border-color: rgba(230,57,70,0.45); }
+.align-box { background: #11141a; border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-top: 10px; }
+.align-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.73rem; color: var(--text-muted); margin: 10px 0; }
+.align-legend span { display: inline-flex; align-items: center; gap: 5px; background: rgba(255,255,255,0.04); padding: 3px 8px; border-radius: 6px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.stepper { display: flex; align-items: center; gap: 8px; }
+.stepper button { flex: 0 0 48px; padding: 8px; font-size: 0.85rem; }
+.stepper-val { flex: 1; text-align: center; font-weight: 700; font-size: 0.88rem; background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.fixed-save-bar {
+  display: none; position: fixed; bottom: 0; left: 0; width: 100%; background: rgba(13, 17, 23, 0.96);
+  border-top: 1px solid rgba(230, 57, 70, 0.45); padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+  justify-content: center; z-index: 99; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 -8px 24px rgba(0,0,0,0.5);
+}
+.fixed-save-bar.visible { display: flex; }
+.fixed-save-bar .save-inner { width: 100%; max-width: 540px; display: flex; align-items: center; gap: 10px; }
+[data-hw-hidden="true"] { display: none !important; }
+.modal-overlay {
+  display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(13,17,23,0.95);
+  z-index: 9999; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  align-items: center; justify-content: center; padding: 20px;
+}
+.modal-content {
+  background: #161b22; border: 1px solid var(--border); border-radius: 16px; padding: 24px;
+  max-width: 400px; width: 100%; text-align: center; box-shadow: 0 12px 36px rgba(0,0,0,0.6);
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1 id="titleDeviceName">🚨 NHL Goal Light</h1>
+    <div class="badge-row">
+      <div id="statusBadge" class="badge">Connecting...</div>
+      <div id="ppBadge" class="badge pp" style="display:none;">⚡ POWER PLAY</div>
+    </div>
+  </div>
+
+  <nav class="nav-bar">
+    <button type="button" class="nav-tab active" data-tab="live"><span class="tab-icon">🚨</span><span>Live</span></button>
+    <button type="button" class="nav-tab" data-tab="lights" data-hw="lights"><span class="tab-icon">💡</span><span>Lights</span></button>
+    <button type="button" class="nav-tab" data-tab="events"><span class="tab-icon">⚡</span><span>Events</span></button>
+    <button type="button" class="nav-tab" data-tab="sync"><span class="tab-icon">📺</span><span>Sync</span></button>
+    <button type="button" class="nav-tab" data-tab="system"><span class="tab-icon">⚙️</span><span>System</span></button>
+  </nav>
+
+  <!-- ==================== TAB 1: LIVE DASHBOARD ==================== -->
+  <div id="tab-live" class="tab-page active">
+    <div class="card" id="cardLiveGame">
+      <h2><span>🏒 Game Status</span><span id="liveModePill" class="pill-info" style="display:none;">LIVE</span></h2>
+      <div id="liveScoreBoard">
+        <div class="score-card">
+          <div class="team-box"><span class="team-abbrev" id="liveAwayTeam">---</span><span class="team-score" id="liveAwayScore">-</span></div>
+          <div class="score-vs">
+            <span id="liveGameClock" class="game-period-pill">No Live Game</span>
+            <span id="liveIntermissionNote" style="font-size:0.7rem; color:#79c0ff; font-weight:700; display:none;">INTERMISSION</span>
+          </div>
+          <div class="team-box"><span class="team-abbrev" id="liveHomeTeam">---</span><span class="team-score" id="liveHomeScore">-</span></div>
+        </div>
+        <div class="last-play-box" style="margin-top:8px;">
+          <div class="last-play-title"><span>🏒 Last Official Play</span><span id="liveDelayQuickTag" style="color:#58a6ff;">Delay: 0s</span></div>
+          <div class="last-play-text" id="liveLastPlay">⏳ Waiting for game action...</div>
+        </div>
+      </div>
+      <div class="helper-text" id="liveStatusSubtext" style="text-align:center; margin-top:8px;">Synchronised with NHL live scores.</div>
+
+      <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span style="font-size:0.8rem; font-weight:700;">⏱️ TV Delay Buffer: <strong id="liveDelayVal" style="color:var(--accent);">0s (Instant)</strong></span>
+          <button type="button" class="view-toggle-btn" style="background:var(--btn-bg); border:1px solid var(--border); color:#58a6ff;" onclick="switchTab('sync')">📺 Sync Studio →</button>
+        </div>
+        <div class="btn-row">
+          <button type="button" onclick="nudgeDelay(-5)">⏪ -5s</button>
+          <button type="button" onclick="nudgeDelay(-1)">◀️ -1s</button>
+          <button type="button" onclick="nudgeDelay(1)">▶️ +1s</button>
+          <button type="button" onclick="nudgeDelay(5)">⏩ +5s</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="cardUpcomingGame">
+      <h2>
+        <span>📅 Upcoming Game</span>
+        <div class="view-toggle">
+          <button type="button" class="view-toggle-btn active" id="btnViewSimple" onclick="setUpcomingView('simple')">Simple</button>
+          <button type="button" class="view-toggle-btn" id="btnViewDetailed" onclick="setUpcomingView('detailed')">Detailed</button>
+        </div>
+      </h2>
+      <div id="upcomingSimpleView">
+        <div class="score-card" style="padding:14px 10px; margin-bottom:8px;">
+          <div class="team-box"><span class="team-abbrev" id="upSimpleAway">---</span><span style="font-size:0.72rem; color:var(--text-muted);" id="upSimpleAwayLabel">Away</span></div>
+          <div class="score-vs">
+            <span style="font-size:0.75rem; font-weight:800; color:var(--accent);" id="upSimpleMatchupPill">VS</span>
+            <span style="font-size:0.88rem; font-weight:800; color:var(--text); margin-top:2px;" id="upSimpleTime">--:--</span>
+            <span style="font-size:0.72rem; color:var(--text-muted);" id="upSimpleDate">Checking Schedule...</span>
+          </div>
+          <div class="team-box"><span class="team-abbrev" id="upSimpleHome">---</span><span style="font-size:0.72rem; color:var(--text-muted);" id="upSimpleHomeLabel">Home</span></div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; color:var(--text-muted); gap:8px;">
+          <span id="upSimpleVenue">📍 Venue loading...</span>
+          <span id="upSimpleBroadcasts" style="color:#58a6ff; font-weight:600; text-align:right;">📺 Broadcasts pending</span>
+        </div>
+      </div>
+      <div id="upcomingDetailedView" style="display:none;">
+        <div style="background:#11141a; border-radius:12px; border:1px solid var(--border); padding:14px; margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <span id="upDetMatchupTitle" style="font-size:1.05rem; font-weight:800; color:var(--text);">--- vs ---</span>
+            <span id="upDetHomeAwayBadge" style="font-size:0.72rem; font-weight:700; padding:3px 8px; border-radius:6px; background:rgba(230,57,70,0.15); color:var(--accent); border:1px solid rgba(230,57,70,0.3);">Home Game</span>
+          </div>
+          <div class="grid-2" style="font-size:0.8rem; gap:12px;">
+            <div><div style="color:var(--text-muted); font-size:0.72rem; text-transform:uppercase;">📅 Puck Drop Date</div><div id="upDetDate" style="font-weight:700; margin-top:2px;">--</div></div>
+            <div><div style="color:var(--text-muted); font-size:0.72rem; text-transform:uppercase;">⏰ Local Start Time</div><div id="upDetTime" style="font-weight:700; margin-top:2px;">--</div></div>
+            <div style="grid-column: span 2;"><div style="color:var(--text-muted); font-size:0.72rem; text-transform:uppercase;">🏟️ Arena</div><div id="upDetVenue" style="font-weight:600; margin-top:2px;">--</div></div>
+            <div style="grid-column: span 2;"><div style="color:var(--text-muted); font-size:0.72rem; text-transform:uppercase;">📺 Television Broadcasts</div><div id="upDetBroadcasts" style="font-weight:600; color:#58a6ff; margin-top:2px;">--</div></div>
+            <div style="grid-column: span 2;"><div style="color:var(--text-muted); font-size:0.72rem; text-transform:uppercase;">📻 Radio & Audio</div><div id="upDetRadio" style="font-weight:600; color:var(--gold); margin-top:2px;">NHL App Audio</div></div>
+          </div>
+        </div>
+        <div style="text-align:center;"><a id="upDetNhlLink" href="https://www.nhl.com" target="_blank" style="font-size:0.76rem; color:#58a6ff; text-decoration:none;">View Matchup Preview on NHL.com →</a></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>⭐ Favourite Team</span><span class="pill-info">Auto-Saved</span></h2>
+      <div class="form-group">
+        <label for="teamSelect">Tracked NHL Franchise</label>
+        <select id="teamSelect"></select>
+        <div class="helper-text">Goal celebrations, idle lighting, and game tracking switch immediately.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>🎛️ Quick Levels</span><span class="pill-info">Auto-Saved</span></h2>
+      <div class="form-group" data-hw="lights">
+        <label>Light Brightness: <span id="brightVal">70%</span></label>
+        <div class="slider-container"><input type="range" id="brightSlider" min="10" max="255" value="180"></div>
+      </div>
+      <div class="form-group" data-hw="speaker">
+        <label>Speaker Volume: <span id="volVal">Level 3</span></label>
+        <div class="slider-container"><input type="range" id="volSlider" min="0" max="5" value="3"></div>
+      </div>
+      <div class="helper-text">⚡ Brightness, volume, team, and delay changes save automatically to flash.</div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 2: LIGHTS & ORIENTATION ==================== -->
+  <div id="tab-lights" class="tab-page">
+    <div class="card">
+      <h2><span>💡 LED Arrangement & Pixel Counts</span><span id="totalLedsBadge" class="pill-info">16 Total LEDs</span></h2>
+      <div class="form-group">
+        <label for="ledLayout">Physical LED Configuration</label>
+        <select id="ledLayout" class="dirty-field">
+          <option value="0">⭕ Ring Only (16/24 NeoPixel Ring)</option>
+          <option value="1">🏛️ 4 Parallel Strips (Vertical Columns)</option>
+          <option value="2">🌪️ Center Rod Spiral (Part 11 Upward Wrap)</option>
+          <option value="3">⭕+🏛️ Ring + 4 Parallel Strips</option>
+          <option value="4">⭕+🌪️ Ring + Center Rod Spiral</option>
+        </select>
+        <div class="helper-text">Select the exact LED hardware installed inside your dome and on `10_LED_Deck` / `11_Tower`.</div>
+      </div>
+
+      <div class="form-group" id="grpRingLeds">
+        <label for="ringLedsInput">Ring Pixel Count <span style="color:var(--text-muted); font-weight:400;">(4–120)</span></label>
+        <input type="number" id="ringLedsInput" class="dirty-field" min="4" max="120" value="16">
+      </div>
+
+      <div class="form-group" id="grpStripLeds" style="display:none;">
+        <label for="stripLedsInput">Pixels Per Vertical Strip <span id="stripTotalHint" style="color:var(--text-muted); font-weight:400;">(4 × 8 = 32 LEDs)</span></label>
+        <input type="number" id="stripLedsInput" class="dirty-field" min="2" max="60" value="8">
+      </div>
+
+      <div class="grid-2" id="grpSpiralLeds" style="display:none; margin-bottom:14px;">
+        <div>
+          <label for="spiralLedsInput">Spiral Total LEDs</label>
+          <input type="number" id="spiralLedsInput" class="dirty-field" min="4" max="240" value="30">
+        </div>
+        <div>
+          <label for="spiralTurnsInput">Spiral Wraps (Turns)</label>
+          <input type="number" id="spiralTurnsInput" class="dirty-field" min="1" max="12" value="4">
+        </div>
+      </div>
+
+      <div class="form-group" id="grpChainOrder" style="display:none;">
+        <label for="ringFirstSelect">Wiring Chain Order (Data Flow)</label>
+        <select id="ringFirstSelect" class="dirty-field">
+          <option value="1">Ring Wired First → Tower Second</option>
+          <option value="0">Tower Wired First → Ring Second</option>
+        </select>
+        <div class="helper-text">Which section receives `DIN` directly from `J_LED` before chaining to the second section.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>🎯 Live Visual Alignment & Orientation</span></h2>
+      <div class="helper-text" style="margin-bottom:10px;">Light up physical color markers on your hardware so you can match Front (`12 o'clock`), Clockwise rotation, and Bottom-to-Top direction with zero guesswork.</div>
+
+      <div class="btn-row">
+        <button type="button" id="btnToggleAlign" class="primary" onclick="toggleAlignmentTest()">🎯 Start Live Alignment Test</button>
+      </div>
+
+      <div id="alignZoneRow" class="btn-row" style="margin-top:8px; display:none;">
+        <button type="button" id="btnZoneAll" class="active-toggle" onclick="setAlignSubMode(0)">All Zones</button>
+        <button type="button" id="btnZoneRing" onclick="setAlignSubMode(1)">Ring Only</button>
+        <button type="button" id="btnZoneTower" onclick="setAlignSubMode(2)">Tower Only</button>
+      </div>
+
+      <div id="alignChainRow" class="btn-row" style="margin-top:8px; display:none;">
+        <button type="button" id="btnFlipChainOrder" onclick="flipChainOrder()">🔄 Data Order: Ring First → Tower</button>
+      </div>
+
+      <div class="align-legend">
+        <span><i class="dot" style="background:#ff2020;"></i> Red = Front (12 o'clock)</span>
+        <span><i class="dot" style="background:#20ff40;"></i> Green = +1 CW / Right</span>
+        <span><i class="dot" style="background:#00e5ff;"></i> Cyan = Ring CW Orbit</span>
+        <span><i class="dot" style="background:#ffaa00;"></i> Amber = Bottom → Top</span>
+      </div>
+
+      <div class="align-box" id="grpRingOrient">
+        <div style="font-size:0.8rem; font-weight:700; margin-bottom:8px; color:var(--text);">⭕ Ring Orientation</div>
+        <div class="form-group">
+          <label>Front (12 o'clock) Pixel Offset</label>
+          <div class="stepper">
+            <button type="button" onclick="stepRingOffset(-1)">◀ -1</button>
+            <div class="stepper-val" id="ringOffsetDisplay">Pixel 0</div>
+            <button type="button" onclick="stepRingOffset(1)">+1 ▶</button>
+          </div>
+          <div class="helper-text">Shift until the <strong style="color:#ff6b6b;">Red</strong> LED sits directly at the front of your goal light.</div>
+        </div>
+        <label class="checkbox-row" style="margin:0;">
+          <input type="checkbox" id="chkLedReverse" class="dirty-field">
+          <div class="chk-text">
+            <span class="chk-title">Reverse Ring Direction (CW ↔ CCW)</span>
+            <span class="chk-desc">Toggle so the <strong style="color:#20ff40;">Green</strong> LED sits clockwise from Red and the <strong style="color:#00e5ff;">Cyan</strong> dot orbits clockwise when viewed from above.</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="align-box" id="grpTowerOrient" style="display:none;">
+        <div style="font-size:0.8rem; font-weight:700; margin-bottom:8px; color:var(--text);">🏛️ Tower Orientation (4 Strips / Center Spiral)</div>
+        <div class="form-group">
+          <label>Front Face / Start Quadrant</label>
+          <div class="stepper">
+            <button type="button" onclick="stepStripOffset(-1)">↺ -90°</button>
+            <div class="stepper-val" id="stripOffsetDisplay">Quadrant 0 (Front)</div>
+            <button type="button" onclick="stepStripOffset(1)">+90° ↻</button>
+          </div>
+          <div class="helper-text">Rotate until the <strong style="color:#ff6b6b;">Red</strong> marker faces the front and <strong style="color:#20ff40;">Green</strong> faces right.</div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="chkStripReverse" class="dirty-field">
+          <div class="chk-text">
+            <span class="chk-title">Reverse Tower Wrap / Order (CW ↔ CCW)</span>
+            <span class="chk-desc">Flips the clockwise ordering around the 4 strips or spiral turns.</span>
+          </div>
+        </label>
+        <label class="checkbox-row" id="grpSerpentine">
+          <input type="checkbox" id="chkStripSerpentine" class="dirty-field" checked>
+          <div class="chk-text">
+            <span class="chk-title">Serpentine Zig-Zag Strip Wiring</span>
+            <span class="chk-desc">On = strips alternate Up/Down/Up/Down; Off = every strip wired Bottom-to-Top.</span>
+          </div>
+        </label>
+        <label class="checkbox-row" style="margin:0;">
+          <input type="checkbox" id="chkVerticalFlip" class="dirty-field">
+          <div class="chk-text">
+            <span class="chk-title">Flip Vertical Direction (Bottom ↔ Top)</span>
+            <span class="chk-desc">Toggle if the <strong style="color:#ffaa00;">Amber</strong> pulse travels top-down instead of bottom-up.</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="ring-preview-container">
+        <canvas id="ringCanvas" width="240" height="170"></canvas>
+        <div id="previewCaption" style="font-size:0.75rem; color:var(--text-muted); margin-top:6px;">3D Geometry Preview</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🌙 Idle Lighting Behaviour</h2>
+      <div class="form-group">
+        <label for="idleEffect">Between Games / Idle Mode</label>
+        <select id="idleEffect" class="dirty-field">
+          <option value="0">🌑 Dark / Off</option>
+          <option value="1">🌬️ Team Colour Breathe (Subtle Ambient Glow)</option>
+          <option value="2">💡 Solid Team Colour Accent</option>
+          <option value="3">🔥 Candle / Ember Flicker</option>
+          <option value="4">💫 Orbit Sweep (Gentle Comet)</option>
+        </select>
+        <div class="helper-text">Lighting style when no game event or alignment test is active.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 3: EVENTS & SIMULATOR ==================== -->
+  <div id="tab-events" class="tab-page">
+    <div class="helper-text">Configure actions and visual effects for every game event. Tap any visualiser drawer to preview its effect on your selected LED layout.</div>
+
+    <div class="card">
+      <h2><span>🚨 Favourite Team Goal</span><span style="font-size:0.72rem; color:var(--success); font-weight:700;">Always Active</span></h2>
+      <div class="form-group">
+        <label for="effectSelect">Celebration Light Pattern</label>
+        <select id="effectSelect" class="dirty-field">
+          <option value="0">🚨 Rotating Halogen Beacon (Classic Revolving Reflector)</option>
+          <option value="1">⚡ High-Speed Arena Strobe (Stadium Flash)</option>
+          <option value="2">🌊 Team Colour Breathe (Pulsing Unison Glow)</option>
+          <option value="3">🚔 Dual Siren Flasher (Emergency Wig-Wag)</option>
+          <option value="4">❤️ Heartbeat Pulse (Urgent Goal Surge)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="checkbox-row" style="margin:0;">
+          <input type="checkbox" id="chkGoalClassicRed" class="dirty-field">
+          <div class="chk-text">
+            <span class="chk-title">🔴 Use Classic Stadium Red</span>
+            <span class="chk-desc">Illuminates in traditional red instead of primary franchise team colours.</span>
+          </div>
+        </label>
+      </div>
+      <div class="form-group">
+        <label>Celebration Duration: <span id="hornVal">12s</span></label>
+        <div class="slider-container"><input type="range" id="hornSlider" class="dirty-field" min="5" max="30" value="12"></div>
+        <div class="helper-text">Duration of both light celebration and goal horn audio per goal.</div>
+      </div>
+      <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('goal')"><span>👁️ Visualiser Preview</span><span id="arrow-goal">▾</span></button>
+      <div class="event-drawer" id="drawer-goal" style="display:none;">
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-goal" width="240" height="170"></canvas><div class="drawer-caption" id="cap-goal">Live Goal Celebration</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>🥅 Opponent Goal Alert</span></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkOpponent" class="dirty-field"><div class="chk-text"><span class="chk-title">Enable Opponent Goal Alert</span><span class="chk-desc">Triggers alert when the opposing team scores.</span></div></label>
+      <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkOpponentSound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Warning Audio Tone</span><span class="chk-desc">Play descending low warning tone when opponent scores.</span></div></label>
+      <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('opponent')"><span>👁️ Visualiser Preview</span><span id="arrow-opponent">▾</span></button>
+      <div class="event-drawer" id="drawer-opponent" style="display:none;">
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-opponent" width="240" height="170"></canvas><div class="drawer-caption">Opponent Goal • Amber Warning Strobe</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>⚡ Power Play Awarded</span></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkPowerPlay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Power Play Alert</span><span class="chk-desc">Detects live man-advantage via NHL situationCode for a golden chase animation.</span></div></label>
+      <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkPowerPlaySound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Arena Charge Chime</span><span class="chk-desc">Play uplifting stadium charge chime for power play.</span></div></label>
+      <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('powerplay')"><span>👁️ Visualiser Preview</span><span id="arrow-powerplay">▾</span></button>
+      <div class="event-drawer" id="drawer-powerplay" style="display:none;">
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-powerplay" width="240" height="170"></canvas><div class="drawer-caption">Power Play • Golden Man-Advantage Chase</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>🚨 Period End & Start Buzzer</span></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkBuzzer" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Period Buzzer Alert</span><span class="chk-desc">Flashes arena lighting at period transitions and intermissions.</span></div></label>
+      <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkBuzzerSound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Authentic Arena Buzzer (120Hz/360Hz)</span><span class="chk-desc">Sounds arena horn at period end/start.</span></div></label>
+      <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('buzzer')"><span>👁️ Visualiser Preview</span><span id="arrow-buzzer">▾</span></button>
+      <div class="event-drawer" id="drawer-buzzer" style="display:none;">
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-buzzer" width="240" height="170"></canvas><div class="drawer-caption">Period Buzzer • Arena Strobe</div></div>
+      </div>
+    </div>
+
+    <div class="card" data-hw="lights">
+      <h2><span>☕ Relaxed Intermission Glow</span></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkIntermission" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Intermission Glow</span><span class="chk-desc">Automatically switches to calm team/ice breathing during intermissions.</span></div></label>
+      <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('intermission')"><span>👁️ Visualiser Preview</span><span id="arrow-intermission">▾</span></button>
+      <div class="event-drawer" id="drawer-intermission" style="display:none;">
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-intermission" width="240" height="170"></canvas><div class="drawer-caption">Intermission • Calm Ice & Team Glow</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>🏆 Game Victory Fanfare</span></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkWin" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Victory Fanfare</span><span class="chk-desc">Rainbow celebration when your team wins (`FINAL`).</span></div></label>
+      <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkWinSound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Victory Horn & Fanfare</span><span class="chk-desc">Play celebratory championship fanfare audio.</span></div></label>
+      <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('win')"><span>👁️ Visualiser Preview</span><span id="arrow-win">▾</span></button>
+      <div class="event-drawer" id="drawer-win" style="display:none;">
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-win" width="240" height="170"></canvas><div class="drawer-caption">Game Victory • Championship Rainbow Fanfare</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🧪 Event Simulator Studio</h2>
+      <div class="helper-text" style="margin-bottom:14px;">Test any game event or celebration on your physical goal light in real time.</div>
+      <div class="form-group">
+        <label for="simEventSelect">Simulated Game Event</label>
+        <select id="simEventSelect">
+          <option value="goal">🚨 Favourite Team Goal</option>
+          <option value="opponent">🥅 Opponent Goal Alert</option>
+          <option value="powerplay">⚡ Power Play Awarded</option>
+          <option value="buzzer">🚨 Period End & Start Buzzer</option>
+          <option value="intermission">☕ Relaxed Intermission Glow</option>
+          <option value="win">🏆 Game Victory Fanfare</option>
+        </select>
+      </div>
+      <div class="form-group" id="simEffectGroup">
+        <label for="simEffectSelect">Celebration Light Effect Override</label>
+        <select id="simEffectSelect">
+          <option value="0">🚨 Rotating Halogen Beacon</option>
+          <option value="1">⚡ High-Speed Arena Strobe</option>
+          <option value="2">🌊 Team Colour Breathe</option>
+          <option value="3">🚔 Dual Siren Flasher</option>
+          <option value="4">❤️ Heartbeat Pulse</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label style="margin-bottom:8px;">Target Hardware Outputs</label>
+        <div class="btn-row">
+          <label class="checkbox-row" style="flex:1; min-width:100px; margin:0;" data-hw="lights"><input type="checkbox" id="chkSimLights" checked><div class="chk-text"><span class="chk-title">💡 Lights</span></div></label>
+          <label class="checkbox-row" style="flex:1; min-width:100px; margin:0;" data-hw="speaker"><input type="checkbox" id="chkSimHorn" checked><div class="chk-text"><span class="chk-title">🔊 Sound</span></div></label>
+          <label class="checkbox-row" style="flex:1; min-width:100px; margin:0;" data-hw="display"><input type="checkbox" id="chkSimDisplay" checked><div class="chk-text"><span class="chk-title">📺 Display</span></div></label>
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button type="button" id="btnRunSimTest" class="primary">▶️ Trigger Event Test</button>
+        <button type="button" id="btnStopSimTest" style="background:rgba(230,57,70,0.15); border-color:var(--accent); color:#fff; flex:0.7;">⏹️ Stop / Idle</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 4: TV SYNC STUDIO & DIAGNOSTICS ==================== -->
+  <div id="tab-sync" class="tab-page">
+    <div class="card">
+      <h2><span>⏱️ TV Broadcast Delay</span><span class="pill-info">Auto-Saved</span></h2>
+      <div class="helper-text" style="margin-bottom:14px;">Hold celebrations in buffer so your goal light never triggers before the puck crosses the line on your TV feed.</div>
+      <div class="form-group">
+        <label>Broadcast Delay: <strong id="delayVal" style="color:var(--accent);">0s (Instantaneous)</strong></label>
+        <div class="slider-container"><input type="range" id="delaySlider" min="0" max="120" value="0" step="1"></div>
+      </div>
+      <label style="margin-top:12px;">Quick Broadcaster Presets:</label>
+      <div class="preset-row">
+        <button type="button" class="preset-btn" onclick="quickSetPreset(0)">⚡ Cable / OTA (0s)</button>
+        <button type="button" class="preset-btn" onclick="quickSetPreset(22)">🍁 Sportsnet+ (22s)</button>
+        <button type="button" class="preset-btn" onclick="quickSetPreset(28)">🏒 NHL.tv / ESPN+ (28s)</button>
+        <button type="button" class="preset-btn" onclick="quickSetPreset(45)">📺 YouTube TV (45s)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>📺 Game Clock Matcher</h2>
+      <div class="helper-text" style="margin-bottom:12px;">Compare the live official NHL API game clock with your TV screen to dial in your delay:</div>
+      <div class="sync-clock-grid">
+        <div class="sync-clock-card">
+          <div class="sync-clock-label">Official NHL Clock</div>
+          <div class="sync-clock-time" id="syncNhlClock">--:--</div>
+          <div class="sync-clock-sub" id="syncNhlPeriod">Period --</div>
+        </div>
+        <div class="sync-clock-card" style="border-color:rgba(230,57,70,0.3); background:rgba(230,57,70,0.06);">
+          <div class="sync-clock-label" style="color:var(--accent);">Target TV Clock</div>
+          <div class="sync-clock-time" id="syncTargetClock" style="color:var(--accent);">--:--</div>
+          <div class="sync-clock-sub" id="syncDelayBadge">Delay: 0s Buffer</div>
+        </div>
+      </div>
+
+      <div class="btn-row" style="margin-bottom:12px;">
+        <button type="button" onclick="nudgeDelay(-5)">⏪ -5s</button>
+        <button type="button" onclick="nudgeDelay(-1)">◀️ -1s</button>
+        <button type="button" onclick="nudgeDelay(1)">▶️ +1s</button>
+        <button type="button" onclick="nudgeDelay(5)">⏩ +5s</button>
+      </div>
+
+      <div class="align-box" style="margin-top:0; margin-bottom:12px;">
+        <div style="font-size:0.85rem; font-weight:700; margin-bottom:4px;">🔢 Direct Scoreboard Clock Match</div>
+        <div class="helper-text" style="margin-bottom:10px;">Enter the exact time currently displayed on your TV scoreboard:</div>
+        <div style="display:flex; gap:8px; align-items:center; justify-content:center; margin-bottom:6px;">
+          <input type="number" id="tvMatchMinutes" min="0" max="20" placeholder="MM" style="width:74px; text-align:center; font-size:1.1rem; font-weight:800; padding:8px;">
+          <span style="font-size:1.3rem; font-weight:800; color:var(--text-muted);">:</span>
+          <input type="number" id="tvMatchSeconds" min="0" max="59" placeholder="SS" style="width:74px; text-align:center; font-size:1.1rem; font-weight:800; padding:8px;">
+          <button type="button" class="primary" style="flex:1; max-width:140px;" onclick="applyTvScoreboardMatch()">🎯 Match TV</button>
+        </div>
+        <div id="tvMatchResult" style="font-size:0.78rem; text-align:center; min-height:16px;"></div>
+      </div>
+
+      <div class="align-box" style="margin-top:0; margin-bottom:12px;">
+        <div style="font-size:0.82rem; font-weight:700; margin-bottom:4px;">⚡ 1-Tap Stoppage & Faceoff Sync</div>
+        <div class="helper-text" style="margin-bottom:8px;">Tap the instant you see the event occur on your TV broadcast:</div>
+        <div class="grid-2">
+          <button type="button" onclick="syncWhistleOnTv()">⏸️ Whistle on TV</button>
+          <button type="button" onclick="syncPuckDropOnTv()">🟢 Puck Drop on TV</button>
+        </div>
+        <div id="stoppageTapResult" style="font-size:0.76rem; text-align:center; min-height:16px; margin-top:6px; color:var(--text-muted);"></div>
+      </div>
+
+      <div class="last-play-box">
+        <div class="last-play-title"><span>🏒 Last Official NHL Play</span><span style="font-size:0.68rem; color:#58a6ff; font-weight:600;">Arena Feed</span></div>
+        <div class="last-play-text" id="syncLastPlayText">⏳ Waiting for live game action / puck drop...</div>
+        <div id="syncRecentPlays" style="margin-top:8px; display:flex; flex-direction:column; gap:5px;"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🌐 Arena & Device Time Diagnostics</h2>
+      <div class="helper-text" style="margin-bottom:12px;">Compares NHL cloud server timestamps with your Goal Light's internal real-time clock:</div>
+      <div class="grid-2" style="font-size:0.8rem; margin-bottom:12px;">
+        <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">Goal Light Clock (NTP)</div><div id="diagDeviceTime" style="font-weight:700; margin-top:2px;">--:--:--</div></div>
+        <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">NHL Server Time (UTC)</div><div id="diagApiDate" style="font-weight:700; margin-top:2px;">--:--:--</div></div>
+        <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">Cloudflare Cache Age</div><div id="diagCacheAge" style="font-weight:700; margin-top:2px;">-- s</div></div>
+        <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">Last Play Latency</div><div id="diagPlayLag" style="font-weight:700; color:#58a6ff; margin-top:2px;">-- s ago</div></div>
+      </div>
+      <button type="button" style="width:100%;" onclick="copyLiveFeedDebug()">📋 Copy Live Feed Data (JSON) to Clipboard</button>
+      <div style="margin-top:14px; border-top:1px solid var(--border); padding-top:12px;">
+        <div style="font-size:0.78rem; font-weight:700; margin-bottom:6px;">📜 Device Telemetry Event Log</div>
+        <textarea id="deviceLogBox" readonly style="width:100%; height:140px; font-family:monospace; font-size:0.72rem; background:#11141a; color:#a6accd; border:1px solid var(--border); border-radius:6px; padding:8px; resize:vertical;" placeholder="Click Refresh to load device telemetry..."></textarea>
+        <div class="btn-row" style="margin-top:8px;">
+          <button type="button" onclick="fetchDeviceLog()">🔄 Refresh</button>
+          <button type="button" onclick="copyDeviceLog()">📋 Copy</button>
+          <a href="/api/logs" download="goallight-log.txt" style="flex:1; display:flex; align-items:center; justify-content:center; padding:10px; font-size:0.86rem; font-weight:600; border-radius:8px; background:var(--btn-bg); border:1px solid var(--border); color:var(--text); text-decoration:none;">💾 Download</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 5: SYSTEM ==================== -->
+  <div id="tab-system" class="tab-page">
+    <div class="card" id="wifiCard">
+      <h2>📶 Wi-Fi Settings</h2>
+      <div class="form-group">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <label style="margin:0;">Select Nearby Network</label>
+          <button type="button" id="btnRescan" style="flex:none; padding:5px 10px; font-size:0.75rem;">🔄 Rescan</button>
+        </div>
+        <select id="wifiSelect"><option value="" disabled selected>🔍 Scanning for Wi-Fi networks...</option></select>
+      </div>
+      <div class="form-group" id="manualSsidGroup">
+        <label for="wifiSsid">Wi-Fi Network Name (SSID)</label>
+        <input type="text" id="wifiSsid" class="dirty-field" placeholder="Choose above or enter SSID manually" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+        <div class="helper-text">Select your network above or type your SSID directly.</div>
+      </div>
+      <div class="form-group">
+        <label for="wifiPass">Wi-Fi Password</label>
+        <div style="position:relative; display:flex; align-items:center;">
+          <input type="password" id="wifiPass" class="dirty-field" placeholder="Enter Wi-Fi Password" autocomplete="new-password" style="padding-right:42px;">
+          <button type="button" id="btnTogglePass" style="position:absolute; right:4px; background:none; border:none; color:var(--text-muted); font-size:1.1rem; padding:4px 8px; flex:none;">👁️</button>
+        </div>
+      </div>
+      <div class="form-group" style="margin-top:14px; border-top:1px solid var(--border); padding-top:12px;">
+        <label for="apPass">Hotspot Password (Optional)</label>
+        <div style="position:relative; display:flex; align-items:center;">
+          <input type="password" id="apPass" class="dirty-field" placeholder="Leave blank for open network (min 8 chars)" autocomplete="new-password" style="padding-right:42px;">
+          <button type="button" id="btnToggleApPass" style="position:absolute; right:4px; background:none; border:none; color:var(--text-muted); font-size:1.1rem; padding:4px 8px; flex:none;">👁️</button>
+        </div>
+        <div class="helper-text">Security password for <strong>NHL-Goal-Light-Setup</strong> Wi-Fi. Leave blank for open access.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🏷️ Device Customisation</h2>
+      <div class="form-group">
+        <label for="deviceNameInput">Goal Light Name</label>
+        <input type="text" id="deviceNameInput" class="dirty-field" placeholder="NHL Goal Light" maxlength="32" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false">
+        <div class="helper-text">Displayed across your web portal, home screen icon, and mDNS address (<code id="lblMdnsUrl" style="color:var(--accent);">http://goallight.local</code>).</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🔌 Attached Hardware Modules</h2>
+      <div class="helper-text" style="margin-bottom:12px;">Select the physical modules attached. Unselected hardware options are hidden automatically across all pages.</div>
+      <label class="checkbox-row"><input type="checkbox" id="chkHwLights" class="dirty-field" checked><div class="chk-text"><span class="chk-title">💡 Addressable RGB LEDs (WS2812B)</span><span class="chk-desc">Celebration beacon, parallel strips, spiral tower, and ambient idle lighting.</span></div></label>
+      <label class="checkbox-row"><input type="checkbox" id="chkHwSpeaker" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 MAX98357A I2S Audio (Speaker)</span><span class="chk-desc">I2S Class-D amplifier for goal horns, buzzers & fanfares.</span></div></label>
+      <label class="checkbox-row"><input type="checkbox" id="chkHwDisplay" class="dirty-field"><div class="chk-text"><span class="chk-title">📺 GC9A01 Circular LCD Display</span><span class="chk-desc">Phase 3 round front scoreboard display (simulator output toggle).</span></div></label>
+    </div>
+
+    <div class="card">
+      <h2>📌 V3 Carrier PCB (Rev 4.10) Pinout</h2>
+      <div class="helper-text" style="line-height:1.7; font-family:monospace; font-size:0.75rem;">
+        <code>GPIO 1/2/3</code> MAX98357A I2S (BCLK / LRC / DIN)<br>
+        <code>GPIO 4</code> WS2812B LEDs (J_LED DIN via 330Ω R1)<br>
+        <code>GPIO 5/6/7</code> GC9A01 LCD (RST / DC / CS on J_LCD)<br>
+        <code>GPIO 8</code> Onboard Blue Status LED<br>
+        <code>GPIO 9</code> Rear DS-316 / SW1 Button (or GPIO 0 Boot)<br>
+        <code>GPIO 10-13</code> Mini MicroSD SPI (CS/MOSI/SCK/MISO)
+      </div>
+      <div class="helper-text" style="margin-top:6px;">💡 SPI `SCK` (GPIO 12) & `MOSI` (GPIO 11) are shared cleanly on the Rev 4.10 PCB.</div>
+    </div>
+
+    <div class="card">
+      <h2>🔄 Firmware & Updates</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px;">
+        <span style="font-size:0.85rem; color:var(--text-muted)">Current Version: <strong id="curVer" style="color:var(--text)">Loading...</strong></span>
+        <button type="button" id="btnCheckUpdate" style="flex:none; padding:7px 12px; font-size:0.8rem;">🔍 Check GitHub</button>
+      </div>
+      <label class="checkbox-row" style="margin-bottom:12px;"><input type="checkbox" id="chkIncludeBeta"><div class="chk-text"><span class="chk-title" style="font-size:0.8rem;">Include Beta / Pre-release Channels</span><span class="chk-desc" style="font-size:0.72rem;">Check for early preview builds and developer test versions.</span></div></label>
+      <div id="updateInfo" style="display:none; padding:10px; border-radius:8px; background:rgba(46,160,67,0.15); border:1px solid var(--success); margin-bottom:12px; font-size:0.82rem; line-height:1.4;"></div>
+      <div class="form-group" style="margin-bottom:8px;">
+        <label for="otaFile">Manual OTA Firmware Upload (.bin)</label>
+        <input type="file" id="otaFile" accept=".bin" style="font-size:0.8rem; padding:8px 0; color:var(--text-muted);">
+      </div>
+      <button type="button" id="btnOtaUpload" style="width:100%; padding:10px; background:#1f6feb; border:none; color:white; font-weight:600; display:none;">⚡ Install Firmware Update</button>
+      <div id="otaProgress" style="display:none; margin-top:8px;">
+        <div style="background:var(--border); border-radius:6px; height:12px; overflow:hidden;"><div id="otaBar" style="background:#1f6feb; height:100%; width:0%; transition:width 0.2s;"></div></div>
+        <div id="otaText" style="font-size:0.75rem; color:var(--text-muted); text-align:center; margin-top:4px;">Uploading: 0%</div>
+      </div>
+    </div>
+
+    <div class="card" style="background:rgba(255,255,255,0.02);">
+      <h2>✨ Open Source & Community</h2>
+      <div style="font-size:0.82rem; color:var(--text-muted); line-height:1.5; margin-bottom:12px;">
+        🏒 <strong>100% Free & Open Source</strong>: Built for hockey fans everywhere. 3D printable models, schematics, Carrier PCB Gerbers, and firmware are freely available for personal use.<br><br>
+        🤖 <strong>Proudly Vibe Coded</strong>: Built collaboratively with AI pair programming and physical hardware testing. All source code is open for review and pull requests.
+      </div>
+      <div class="btn-row">
+        <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" style="flex:1; display:flex; align-items:center; justify-content:center; padding:8px 12px; background:var(--btn-bg); border:1px solid var(--border); color:var(--text); border-radius:8px; text-decoration:none; font-size:0.8rem; font-weight:600;">⭐ Star on GitHub</a>
+        <a href="https://revelrob.github.io/NHLGoalLight/" target="_blank" style="flex:1; display:flex; align-items:center; justify-content:center; padding:8px 12px; background:var(--btn-bg); border:1px solid var(--border); color:var(--text); border-radius:8px; text-decoration:none; font-size:0.8rem; font-weight:600;">📖 Project Guide</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🛠️ Diagnostics & Maintenance</h2>
+      <div style="font-size:0.82rem; color:var(--text-muted); display:flex; flex-direction:column; gap:6px; margin-bottom:12px;">
+        <div>Device Host / IP: <strong id="diagIp" style="color:var(--text)">--</strong></div>
+        <div>Free Memory: <strong id="diagHeap" style="color:var(--text)">--</strong></div>
+      </div>
+      <button type="button" id="btnRestartDevice" style="width:100%; background:rgba(230,57,70,0.15); border:1px solid var(--accent); color:#fff;">🔄 Reboot Goal Light</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== STICKY SAVE BAR (ONLY WHEN DIRTY) ==================== -->
+<div class="fixed-save-bar" id="dirtySaveBar">
+  <div class="save-inner">
+    <button type="button" id="btnDiscard" style="flex:0.42; padding:12px; font-size:0.86rem;">↩️ Discard</button>
+    <button type="button" id="btnSave" class="primary" style="flex:1; padding:13px; font-size:0.93rem;">💾 Save & Apply Settings</button>
+  </div>
+</div>
+
+<div id="saveModal" class="modal-overlay">
+  <div class="modal-content">
+    <div id="modalIcon" style="font-size:3rem; margin-bottom:12px;">🚨</div>
+    <h3 id="modalTitle" style="font-size:1.2rem; font-weight:700; margin-bottom:8px; color:var(--text);">Saving Settings</h3>
+    <p id="modalBody" style="font-size:0.88rem; color:var(--text-muted); line-height:1.5; margin-bottom:16px;">Applying your configuration...</p>
+    <div id="modalProgress" style="background:var(--border); border-radius:6px; height:8px; overflow:hidden; margin-bottom:16px;">
+      <div id="modalBar" style="background:var(--accent); height:100%; width:0%; transition:width 0.4s ease;"></div>
+    </div>
+    <div id="modalInstructions" style="display:none; background:rgba(46,160,67,0.12); border:1px solid var(--success); border-radius:8px; padding:12px; margin-bottom:16px; font-size:0.82rem; text-align:left; line-height:1.4;">
+      <strong>Next Steps:</strong><br>
+      1. Connect your phone back to your home Wi-Fi.<br>
+      2. Open <a id="modalHostLink" href="http://goallight.local" target="_blank" style="color:#58a6ff; font-weight:600;">http://goallight.local</a> in your browser.
+    </div>
+    <button id="modalBtn" type="button" style="display:none; width:100%; padding:12px; background:var(--accent); color:#fff; border:none; font-weight:700;">Open Goal Light</button>
+  </div>
+</div>
+
+<script>
+const TEAMS = [
+  ["ANA", "Anaheim Ducks", "#F47A38"], ["BOS", "Boston Bruins", "#FFB81C"], ["BUF", "Buffalo Sabres", "#002654"],
+  ["CGY", "Calgary Flames", "#C8102E"], ["CAR", "Carolina Hurricanes", "#CC0000"], ["CHI", "Chicago Blackhawks", "#CF0A2C"],
+  ["COL", "Colorado Avalanche", "#6F263D"], ["CBJ", "Columbus Blue Jackets", "#002654"], ["DAL", "Dallas Stars", "#006847"],
+  ["DET", "Detroit Red Wings", "#CE1126"], ["EDM", "Edmonton Oilers", "#041E42"], ["FLA", "Florida Panthers", "#041E42"],
+  ["LAK", "Los Angeles Kings", "#111111"], ["MIN", "Minnesota Wild", "#154734"], ["MTL", "Montreal Canadiens", "#AF1E2D"],
+  ["NSH", "Nashville Predators", "#FFB81C"], ["NJD", "New Jersey Devils", "#CE1126"], ["NYI", "New York Islanders", "#00539B"],
+  ["NYR", "New York Rangers", "#0038A8"], ["OTT", "Ottawa Senators", "#C8102E"], ["PHI", "Philadelphia Flyers", "#F74902"],
+  ["PIT", "Pittsburgh Penguins", "#FCB514"], ["SJS", "San Jose Sharks", "#006D75"], ["SEA", "Seattle Kraken", "#001628"],
+  ["STL", "St. Louis Blues", "#002F87"], ["TBL", "Tampa Bay Lightning", "#002868"], ["TOR", "Toronto Maple Leafs", "#00205B"],
+  ["UTA", "Utah Hockey Club", "#71AFE5"], ["VAN", "Vancouver Canucks", "#00205B"], ["VGK", "Vegas Golden Knights", "#B4975A"],
+  ["WSH", "Washington Capitals", "#041E42"], ["WPG", "Winnipeg Jets", "#041E42"]
+];
+
+const teamSelect = document.getElementById('teamSelect');
+TEAMS.forEach(([abbrev, name]) => {
+  const opt = document.createElement('option');
+  opt.value = abbrev;
+  opt.textContent = `${name} (${abbrev})`;
+  teamSelect.appendChild(opt);
+});
+
+const navTabs = document.querySelectorAll('.nav-tab');
+const tabPages = document.querySelectorAll('.tab-page');
+let currentTab = 'live';
+let userNavigated = false;
+let isDirty = false;
+let loadedConfig = null;
+
+function setDirty(flag) {
+  isDirty = !!flag;
+  const bar = document.getElementById('dirtySaveBar');
+  if (bar) bar.classList.toggle('visible', isDirty);
+}
+
+document.querySelectorAll('.dirty-field').forEach(el => {
+  el.addEventListener('change', () => setDirty(true));
+  if (el.tagName === 'INPUT' && (el.type === 'text' || el.type === 'password' || el.type === 'number' || el.type === 'range')) {
+    el.addEventListener('input', () => setDirty(true));
+  }
+});
+
+let alignActive = false;
+let alignSubMode = 0;
+
+window.switchTab = function(targetTab) {
+  if (alignActive && targetTab !== 'lights') {
+    stopAlignmentTest();
+  }
+  currentTab = targetTab;
+  navTabs.forEach(t => t.classList.toggle('active', t.getAttribute('data-tab') === targetTab));
+  tabPages.forEach(p => p.classList.toggle('active', p.id === 'tab-' + targetTab));
+  if (targetTab === 'sync' && typeof fetchDeviceLog === 'function') fetchDeviceLog();
+};
+
+navTabs.forEach(tab => {
+  tab.addEventListener('click', (e) => {
+    e.preventDefault();
+    userNavigated = true;
+    switchTab(tab.getAttribute('data-tab'));
+  });
+});
+
+const currentHost = window.location.hostname.toLowerCase();
+const isLikelyCaptivePortal = (
+  currentHost === '192.168.4.1' || currentHost.includes('apple') || currentHost.includes('captive') ||
+  currentHost.includes('gstatic') || currentHost.includes('google') || currentHost.includes('msftconnecttest') || currentHost.includes('hotspot')
+);
+if (isLikelyCaptivePortal) switchTab('system');
+
+const chkHwLights = document.getElementById('chkHwLights');
+const chkHwSpeaker = document.getElementById('chkHwSpeaker');
+const chkHwDisplay = document.getElementById('chkHwDisplay');
+
+function updateHardwareVisibility() {
+  document.querySelectorAll('[data-hw="lights"]').forEach(el => el.setAttribute('data-hw-hidden', !chkHwLights.checked));
+  document.querySelectorAll('[data-hw="speaker"]').forEach(el => el.setAttribute('data-hw-hidden', !chkHwSpeaker.checked));
+  document.querySelectorAll('[data-hw="display"]').forEach(el => el.setAttribute('data-hw-hidden', !chkHwDisplay.checked));
+}
+chkHwLights.addEventListener('change', updateHardwareVisibility);
+chkHwSpeaker.addEventListener('change', updateHardwareVisibility);
+chkHwDisplay.addEventListener('change', updateHardwareVisibility);
+
+// ==================== AUTO-SAVED QUICK CONTROLS (LIVE TAB) ====================
+const brightSlider = document.getElementById('brightSlider');
+const brightVal = document.getElementById('brightVal');
+brightSlider.oninput = () => brightVal.textContent = Math.round((brightSlider.value / 255) * 100) + '%';
+brightSlider.onchange = () => {
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ brightness: parseInt(brightSlider.value, 10) })
+  }).then(() => showToast('💡 Brightness saved')).catch(console.error);
+};
+
+const volSlider = document.getElementById('volSlider');
+const volVal = document.getElementById('volVal');
+volSlider.oninput = () => volVal.textContent = volSlider.value == 0 ? 'Mute' : 'Level ' + volSlider.value;
+volSlider.onchange = () => {
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ volume: parseInt(volSlider.value, 10), chirp: true })
+  }).then(() => showToast('🔊 Volume saved')).catch(console.error);
+};
+
+teamSelect.onchange = () => {
+  const tm = teamSelect.value;
+  liveClockState.trackedTeam = tm;
+  tvClock.initialized = false;
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ team: tm })
+  }).then(() => showToast(`🏒 Team switched to ${tm}`)).catch(console.error);
+};
+
+const hornSlider = document.getElementById('hornSlider');
+const hornVal = document.getElementById('hornVal');
+hornSlider.oninput = () => hornVal.textContent = hornSlider.value + 's';
+
+// ==================== 5-MODE LED GEOMETRY & LIVE ALIGNMENT ====================
+let geomState = {
+  ledLayout: 0,
+  ringLeds: 16,
+  stripLeds: 8,
+  spiralLeds: 30,
+  spiralTurns: 4,
+  ringFirst: true,
+  ringOffset: 0,
+  ledReverse: false,
+  stripOffset: 0,
+  stripReverse: false,
+  stripSerpentine: true,
+  verticalFlip: false
+};
+
+const elLedLayout = document.getElementById('ledLayout');
+const elRingLeds = document.getElementById('ringLedsInput');
+const elStripLeds = document.getElementById('stripLedsInput');
+const elSpiralLeds = document.getElementById('spiralLedsInput');
+const elSpiralTurns = document.getElementById('spiralTurnsInput');
+const elRingFirst = document.getElementById('ringFirstSelect');
+const elLedReverse = document.getElementById('chkLedReverse');
+const elStripReverse = document.getElementById('chkStripReverse');
+const elStripSerp = document.getElementById('chkStripSerpentine');
+const elVertFlip = document.getElementById('chkVerticalFlip');
+
+function readGeomFromUI() {
+  geomState.ledLayout = Math.max(0, Math.min(4, parseInt(elLedLayout.value, 10) || 0));
+  geomState.ringLeds = Math.max(4, Math.min(120, parseInt(elRingLeds.value, 10) || 16));
+  geomState.stripLeds = Math.max(2, Math.min(60, parseInt(elStripLeds.value, 10) || 8));
+  geomState.spiralLeds = Math.max(4, Math.min(240, parseInt(elSpiralLeds.value, 10) || 30));
+  geomState.spiralTurns = Math.max(1, Math.min(12, parseInt(elSpiralTurns.value, 10) || 4));
+  geomState.ringFirst = (elRingFirst.value === '1');
+  geomState.ringOffset = ((geomState.ringOffset % geomState.ringLeds) + geomState.ringLeds) % geomState.ringLeds;
+  geomState.ledReverse = !!elLedReverse.checked;
+  geomState.stripOffset = ((geomState.stripOffset % 4) + 4) % 4;
+  geomState.stripReverse = !!elStripReverse.checked;
+  geomState.stripSerpentine = !!elStripSerp.checked;
+  geomState.verticalFlip = !!elVertFlip.checked;
+}
+
+function getLayoutTotal(g) {
+  if (g.ledLayout === 0) return g.ringLeds;
+  if (g.ledLayout === 1) return g.stripLeds * 4;
+  if (g.ledLayout === 2) return g.spiralLeds;
+  if (g.ledLayout === 3) return g.ringLeds + (g.stripLeds * 4);
+  return g.ringLeds + g.spiralLeds;
+}
+
+function updateLedGeometryUI(pushAlignIfActive = true) {
+  readGeomFromUI();
+  const l = geomState.ledLayout;
+  const hasRing = (l === 0 || l === 3 || l === 4);
+  const hasStrips4 = (l === 1 || l === 3);
+  const hasSpiral = (l === 2 || l === 4);
+  const hasTower = hasStrips4 || hasSpiral;
+  const hasBoth = hasRing && hasTower;
+
+  document.getElementById('grpRingLeds').style.display = hasRing ? 'block' : 'none';
+  document.getElementById('grpStripLeds').style.display = hasStrips4 ? 'block' : 'none';
+  document.getElementById('grpSpiralLeds').style.display = hasSpiral ? 'grid' : 'none';
+  document.getElementById('grpChainOrder').style.display = hasBoth ? 'block' : 'none';
+  document.getElementById('grpRingOrient').style.display = hasRing ? 'block' : 'none';
+  document.getElementById('grpTowerOrient').style.display = hasTower ? 'block' : 'none';
+  document.getElementById('grpSerpentine').style.display = hasStrips4 ? 'flex' : 'none';
+  document.getElementById('alignZoneRow').style.display = (alignActive && hasBoth) ? 'flex' : 'none';
+  document.getElementById('alignChainRow').style.display = hasBoth ? 'flex' : 'none';
+  const btnChain = document.getElementById('btnFlipChainOrder');
+  if (btnChain) {
+    btnChain.textContent = geomState.ringFirst
+      ? '🔄 Data Order: Ring First → Tower Second'
+      : '🔄 Data Order: Tower First → Ring Second';
+  }
+
+  document.getElementById('stripTotalHint').textContent = `(4 × ${geomState.stripLeds} = ${geomState.stripLeds * 4} LEDs)`;
+  document.getElementById('ringOffsetDisplay').textContent = `Pixel ${geomState.ringOffset} of ${geomState.ringLeds}`;
+  const quadNames = ['Quadrant 0 (Front)', 'Quadrant 1 (Right)', 'Quadrant 2 (Back)', 'Quadrant 3 (Left)'];
+  document.getElementById('stripOffsetDisplay').textContent = quadNames[geomState.stripOffset] || 'Quadrant 0';
+
+  const rawTotal = getLayoutTotal(geomState);
+  const totalBadge = document.getElementById('totalLedsBadge');
+  if (rawTotal > 300) {
+    totalBadge.textContent = `${rawTotal} > 300 max!`;
+    totalBadge.classList.add('pill-warn');
+  } else {
+    totalBadge.textContent = `${rawTotal} Total LEDs`;
+    totalBadge.classList.remove('pill-warn');
+  }
+
+  if (pushAlignIfActive && alignActive) {
+    sendAlignUpdate(true);
+  }
+}
+
+[elLedLayout, elRingLeds, elStripLeds, elSpiralLeds, elSpiralTurns, elRingFirst, elLedReverse, elStripReverse, elStripSerp, elVertFlip].forEach(el => {
+  el.addEventListener('change', () => updateLedGeometryUI(true));
+  if (el.tagName === 'INPUT' && el.type === 'number') {
+    el.addEventListener('input', () => updateLedGeometryUI(false));
+  }
+});
+
+window.stepRingOffset = function(delta) {
+  readGeomFromUI();
+  geomState.ringOffset = ((geomState.ringOffset + delta) % geomState.ringLeds + geomState.ringLeds) % geomState.ringLeds;
+  setDirty(true);
+  updateLedGeometryUI(true);
+};
+
+window.stepStripOffset = function(delta) {
+  readGeomFromUI();
+  geomState.stripOffset = ((geomState.stripOffset + delta) % 4 + 4) % 4;
+  setDirty(true);
+  updateLedGeometryUI(true);
+};
+
+window.flipChainOrder = function() {
+  elRingFirst.value = (elRingFirst.value === '1') ? '0' : '1';
+  setDirty(true);
+  updateLedGeometryUI(true);
+};
+
+function sendAlignUpdate(active) {
+  readGeomFromUI();
+  const payload = active ? {
+    active: true,
+    subMode: alignSubMode,
+    ledLayout: geomState.ledLayout,
+    ringLeds: geomState.ringLeds,
+    stripLeds: geomState.stripLeds,
+    spiralLeds: geomState.spiralLeds,
+    spiralTurns: geomState.spiralTurns,
+    ringFirst: geomState.ringFirst,
+    ringOffset: geomState.ringOffset,
+    ledReverse: geomState.ledReverse,
+    stripOffset: geomState.stripOffset,
+    stripReverse: geomState.stripReverse,
+    stripSerpentine: geomState.stripSerpentine,
+    verticalFlip: geomState.verticalFlip
+  } : { active: false };
+
+  fetch('/api/led-align', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  }).catch(console.error);
+}
+
+function stopAlignmentTest() {
+  if (!alignActive) return;
+  alignActive = false;
+  const btn = document.getElementById('btnToggleAlign');
+  btn.textContent = '🎯 Start Live Alignment Test';
+  btn.classList.remove('active-toggle');
+  btn.classList.add('primary');
+  document.getElementById('alignZoneRow').style.display = 'none';
+  sendAlignUpdate(false);
+}
+
+window.toggleAlignmentTest = function() {
+  if (alignActive) {
+    stopAlignmentTest();
+  } else {
+    alignActive = true;
+    const btn = document.getElementById('btnToggleAlign');
+    btn.textContent = '⏹️ Stop Alignment Test';
+    btn.classList.remove('primary');
+    btn.classList.add('active-toggle');
+    updateLedGeometryUI(true);
+  }
+};
+
+window.setAlignSubMode = function(m) {
+  alignSubMode = m;
+  document.getElementById('btnZoneAll').classList.toggle('active-toggle', m === 0);
+  document.getElementById('btnZoneRing').classList.toggle('active-toggle', m === 1);
+  document.getElementById('btnZoneTower').classList.toggle('active-toggle', m === 2);
+  if (alignActive) sendAlignUpdate(true);
+};
+
+// ==================== TV SYNC & CLOCK STATE ====================
+const delaySlider = document.getElementById('delaySlider');
+const delayVal = document.getElementById('delayVal');
+const liveDelayVal = document.getElementById('liveDelayVal');
+
+let liveClockState = {
+  active: false, period: 1, officialSeconds: 0, running: false, inIntermission: false,
+  delaySec: 0, stoppageSeconds: 0, stoppageElapsed: 9999, resumeElapsed: 9999, lastSyncTime: Date.now()
+};
+let tvClock = { initialized: false, period: 1, secondsRemaining: 0, running: false, inIntermission: false };
+let arenaHistory = [];
+let lastUserDelayChange = 0;
+
+function recordArenaSnapshot(nowMs, officialSec, isRunning, period, inInterm) {
+  if (typeof officialSec !== 'number' || isNaN(officialSec)) return;
+  if (arenaHistory.length === 0) {
+    arenaHistory.push({ t: nowMs, sec: officialSec, running: isRunning, period, inIntermission: inInterm });
+    return;
+  }
+  const last = arenaHistory[arenaHistory.length - 1];
+  if (last.sec !== officialSec || last.running !== isRunning || last.period !== period || last.inIntermission !== inInterm || (nowMs - last.t >= 1000)) {
+    arenaHistory.push({ t: nowMs, sec: officialSec, running: isRunning, period, inIntermission: inInterm });
+  }
+  const cutoff = nowMs - 240000;
+  while (arenaHistory.length > 2 && arenaHistory[1].t < cutoff) arenaHistory.shift();
+}
+
+function seedArenaHistory(nowMs, officialSec, isRunning, period, inInterm, stoppageSec, stopElapsed, resumeElapsed) {
+  if (arenaHistory.length > 5) return;
+  arenaHistory = [];
+  if (inInterm) {
+    arenaHistory.push({ t: nowMs - 150000, sec: officialSec + 150, running: true, period, inIntermission: true });
+    arenaHistory.push({ t: nowMs, sec: officialSec, running: true, period, inIntermission: true });
+  } else if (!isRunning) {
+    const sElapsed = (typeof stopElapsed === 'number' && stopElapsed < 9000) ? stopElapsed : 0;
+    const sSec = (typeof stoppageSec === 'number' && stoppageSec >= 0) ? stoppageSec : officialSec;
+    const stopTime = nowMs - (sElapsed * 1000);
+    arenaHistory.push({ t: stopTime - 120000, sec: Math.min(1200, sSec + 120), running: true, period, inIntermission: false });
+    arenaHistory.push({ t: stopTime, sec: sSec, running: false, period, inIntermission: false });
+    arenaHistory.push({ t: nowMs, sec: sSec, running: false, period, inIntermission: false });
+  } else {
+    const rElapsed = (typeof resumeElapsed === 'number' && resumeElapsed < 9000) ? resumeElapsed : 0;
+    const sSec = (typeof stoppageSec === 'number' && stoppageSec >= 0) ? stoppageSec : (officialSec + rElapsed);
+    const resumeTime = nowMs - (rElapsed * 1000);
+    arenaHistory.push({ t: resumeTime - 120000, sec: Math.min(1200, sSec + 120), running: true, period, inIntermission: false });
+    arenaHistory.push({ t: resumeTime - 60000, sec: sSec, running: false, period, inIntermission: false });
+    arenaHistory.push({ t: resumeTime, sec: sSec, running: true, period, inIntermission: false });
+    arenaHistory.push({ t: nowMs, sec: officialSec, running: true, period, inIntermission: false });
+  }
+}
+
+function parseClockSeconds(str) {
+  if (!str || str === '--:--' || str.toLowerCase().indexOf('intermission') >= 0) return 0;
+  const parts = str.split(':');
+  return (parts.length === 2) ? ((parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0)) : 0;
+}
+
+function getCurOfficialSec() {
+  if (!liveClockState.active) return 0;
+  const elapsed = Math.max(0, Math.floor((Date.now() - liveClockState.lastSyncTime) / 1000));
+  if (liveClockState.inIntermission || liveClockState.running) {
+    return Math.max(0, liveClockState.officialSeconds - elapsed);
+  }
+  return liveClockState.officialSeconds;
+}
+
+function tickTvClock() {
+  if (!liveClockState.active) return;
+  const now = Date.now();
+  const curOfficial = getCurOfficialSec();
+  recordArenaSnapshot(now, curOfficial, liveClockState.running, liveClockState.period, liveClockState.inIntermission);
+
+  const D = liveClockState.delaySec;
+  if (D <= 0) {
+    tvClock.initialized = true;
+    tvClock.period = liveClockState.period;
+    tvClock.secondsRemaining = curOfficial;
+    tvClock.running = liveClockState.running;
+    tvClock.inIntermission = liveClockState.inIntermission;
+    renderClockDisplays();
+    return;
+  }
+
+  const targetPastMs = now - (D * 1000);
+  let snap = arenaHistory[0];
+  let snapNext = null;
+  for (let i = arenaHistory.length - 1; i >= 0; i--) {
+    if (arenaHistory[i].t <= targetPastMs) {
+      snap = arenaHistory[i];
+      if (i + 1 < arenaHistory.length) snapNext = arenaHistory[i + 1];
+      break;
+    }
+  }
+  if (!snap) return;
+
+  tvClock.initialized = true;
+  tvClock.period = snap.period;
+  tvClock.inIntermission = snap.inIntermission;
+
+  if (targetPastMs < snap.t) {
+    const dtOld = (snap.t - targetPastMs) / 1000.0;
+    tvClock.running = snap.inIntermission || snap.running;
+    tvClock.secondsRemaining = (!snap.inIntermission && !snap.running) ? snap.sec : Math.min(1200, snap.sec + Math.floor(dtOld));
+  } else {
+    const dtSec = Math.max(0, (targetPastMs - snap.t) / 1000.0);
+    if (snap.inIntermission) {
+      tvClock.running = true;
+      tvClock.secondsRemaining = Math.max(0, snap.sec - Math.floor(dtSec));
+    } else if (!snap.running) {
+      tvClock.running = false;
+      tvClock.secondsRemaining = snap.sec;
+    } else {
+      tvClock.running = true;
+      let rem = snap.sec - Math.floor(dtSec);
+      if (snapNext && !snapNext.running && rem < snapNext.sec) {
+        rem = snapNext.sec;
+        tvClock.running = false;
+      }
+      tvClock.secondsRemaining = Math.max(0, rem);
+    }
+  }
+  renderClockDisplays();
+}
+
+function fmtMMSS(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+function renderClockDisplays() {
+  if (!liveClockState.active || !tvClock.initialized) return;
+  const curOfficialSec = getCurOfficialSec();
+  const D = liveClockState.delaySec;
+  const syncNhlEl = document.getElementById('syncNhlClock');
+  const syncTargetEl = document.getElementById('syncTargetClock');
+  const syncBadgeEl = document.getElementById('syncDelayBadge');
+  const gameClockEl = document.getElementById('liveGameClock');
+
+  if (tvClock.inIntermission) {
+    const offStr = curOfficialSec > 0 ? `INT ${fmtMMSS(curOfficialSec)}` : 'Intermission';
+    const tvStr = fmtMMSS(tvClock.secondsRemaining);
+    const targetText = tvClock.secondsRemaining > 0 ? `INT ${tvStr}` : 'Intermission';
+    if (syncNhlEl) syncNhlEl.textContent = offStr;
+    if (syncTargetEl) syncTargetEl.textContent = targetText;
+    if (syncBadgeEl) syncBadgeEl.textContent = `☕ Intermission (${tvStr} on TV)`;
+    if (gameClockEl) gameClockEl.textContent = `P${tvClock.period} INT (${tvStr})`;
+    return;
+  }
+
+  const offStr = fmtMMSS(curOfficialSec);
+  const tvStr = fmtMMSS(tvClock.secondsRemaining);
+  if (syncNhlEl) syncNhlEl.textContent = offStr;
+  if (syncTargetEl) syncTargetEl.textContent = tvStr;
+  if (gameClockEl) gameClockEl.textContent = (D > 0) ? `P${tvClock.period} ${tvStr}` : `P${tvClock.period} ${offStr}`;
+
+  const statusSub = (D <= 0) ? '⚡ Delay: 0s (Instantaneous)' : (!tvClock.running ? `⏸️ TV Clock Stopped • Delay: ${D}s` : `🟢 Active TV Play • Delay: ${D}s`);
+  if (syncBadgeEl) syncBadgeEl.textContent = statusSub;
+
+  if (lastPlayTracker.detectedTime > 0) {
+    const playElapsed = Math.max(0, Math.floor((Date.now() - lastPlayTracker.detectedTime) / 1000));
+    const diagLag = document.getElementById('diagPlayLag');
+    if (diagLag) diagLag.textContent = playElapsed + 's ago';
+  }
+}
+
+function showToast(msg) {
+  let t = document.getElementById('portalToast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'portalToast';
+    t.style.cssText = 'position:fixed; left:50%; transform:translateX(-50%); background:#1f2937; border:1px solid #374151; color:#fff; padding:10px 18px; border-radius:30px; font-size:0.84rem; font-weight:700; z-index:99999; box-shadow:0 8px 24px rgba(0,0,0,0.5); transition:opacity 0.25s ease, bottom 0.2s ease; opacity:0; pointer-events:none; white-space:nowrap;';
+    document.body.appendChild(t);
+  }
+  t.style.bottom = isDirty ? '82px' : '24px';
+  t.textContent = msg;
+  t.style.opacity = '1';
+  clearTimeout(t._hideTimeout);
+  t._hideTimeout = setTimeout(() => { t.style.opacity = '0'; }, 2600);
+}
+
+let cachedRecentPlays = [];
+function renderRecentPlaysTimeline(plays) {
+  if (!Array.isArray(plays)) return;
+  cachedRecentPlays = plays;
+  const c = document.getElementById('syncRecentPlays');
+  if (!c) return;
+  if (plays.length === 0) { c.innerHTML = ''; return; }
+  let html = '<div style="font-size:0.7rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; margin-top:6px; margin-bottom:4px;">📜 Recent Arena Events Timeline:</div>';
+  plays.forEach((p, i) => {
+    const esc = (p.desc || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    html += `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); border-radius:6px; padding:5px 8px; font-size:0.75rem;">
+      <span style="color:var(--text); flex:1;">${esc}</span>
+      <button type="button" style="flex:none; padding:3px 8px; font-size:0.7rem; border-radius:4px; color:#58a6ff;" onclick="syncToTimelinePlay(${i})">🎯 Sync</button>
+    </div>`;
+  });
+  c.innerHTML = html;
+}
+
+window.syncToTimelinePlay = function(i) {
+  const p = cachedRecentPlays[i];
+  if (!p) return;
+  const d = Math.max(0, Math.min(120, (typeof p.elapsed === 'number') ? p.elapsed : 0));
+  sendQuickDelay(d);
+  const rEl = document.getElementById('stoppageTapResult');
+  if (rEl) rEl.innerHTML = `<span style="color:#4ade80;">🎯 Synced to event! Delay: ${d}s</span>`;
+  showToast(`🎯 Synced! Delay: ${d}s`);
+  tickTvClock();
+};
+
+window.fetchDeviceLog = function() {
+  const b = document.getElementById('deviceLogBox');
+  if (b) b.value = 'Fetching telemetry logs from device...';
+  fetch('/api/logs').then(r => r.text()).then(t => { if (b) b.value = t; }).catch(e => { if (b) b.value = 'Log error: ' + e; });
+};
+
+window.copyDeviceLog = function() {
+  const b = document.getElementById('deviceLogBox');
+  if (!b || !b.value) return;
+  copyToClipboard(b.value).then(() => showToast('📋 Telemetry log copied!'));
+};
+
+let lastPlayTracker = { text: '', detectedTime: 0 };
+
+function copyToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text);
+  }
+  return new Promise((resolve) => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed; left:-9999px; top:-9999px;';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (!ok) prompt('Copy manually (Ctrl+C / Cmd+C):', text);
+      resolve();
+    } catch (e) {
+      prompt('Copy manually (Ctrl+C / Cmd+C):', text);
+      resolve();
+    }
+  });
+}
+
+window.copyLiveFeedDebug = function() {
+  fetch('/api/status').then(r => r.json()).then(data => {
+    copyToClipboard(JSON.stringify(data, null, 2)).then(() => showToast('📋 Live feed JSON copied!'));
+  }).catch(() => showToast('⚠️ Device did not respond.'));
+};
+
+window.applyTvScoreboardMatch = function() {
+  const minIn = document.getElementById('tvMatchMinutes');
+  const secIn = document.getElementById('tvMatchSeconds');
+  const resEl = document.getElementById('tvMatchResult');
+  if (!minIn || !secIn) return;
+  const m = parseInt(minIn.value, 10);
+  const s = parseInt(secIn.value, 10);
+  if (isNaN(m) || isNaN(s) || m < 0 || s < 0 || s > 59) {
+    if (resEl) resEl.innerHTML = '<span style="color:#f87171;">⚠️ Enter valid MM (0-20) and SS (0-59).</span>';
+    return;
+  }
+  const tvTotalSec = (m * 60) + s;
+  const now = Date.now();
+  const curOfficial = getCurOfficialSec();
+  let calculatedDelay = -1;
+
+  for (let i = arenaHistory.length - 1; i >= 0; i--) {
+    const snap = arenaHistory[i];
+    const snapNext = (i + 1 < arenaHistory.length) ? arenaHistory[i + 1] : { t: now, sec: curOfficial, running: liveClockState.running };
+    if (!snap.inIntermission) {
+      if (!snap.running) {
+        if (snap.sec === tvTotalSec) {
+          calculatedDelay = Math.round((now - snap.t) / 1000);
+          break;
+        }
+      } else {
+        const endSec = snapNext.running ? Math.max(0, snap.sec - Math.floor((snapNext.t - snap.t) / 1000)) : snapNext.sec;
+        if (tvTotalSec <= snap.sec && tvTotalSec >= endSec) {
+          const matchT = snap.t + (snap.sec - tvTotalSec) * 1000;
+          calculatedDelay = Math.round((now - matchT) / 1000);
+          break;
+        }
+      }
+    }
+  }
+
+  if (calculatedDelay < 0) {
+    if (liveClockState.running) {
+      calculatedDelay = tvTotalSec - curOfficial;
+    } else {
+      const elapsedSinceSync = Math.max(0, Math.floor((now - liveClockState.lastSyncTime) / 1000));
+      const stopElapsed = (typeof liveClockState.stoppageElapsed === 'number' && liveClockState.stoppageElapsed < 9000)
+        ? (liveClockState.stoppageElapsed + elapsedSinceSync) : 0;
+      const stopSec = (typeof liveClockState.stoppageSeconds === 'number' && liveClockState.stoppageSeconds >= 0)
+        ? liveClockState.stoppageSeconds : curOfficial;
+      calculatedDelay = (tvTotalSec >= stopSec) ? (stopElapsed + (tvTotalSec - stopSec)) : stopElapsed;
+    }
+  }
+
+  calculatedDelay = Math.max(0, Math.min(120, calculatedDelay));
+  sendQuickDelay(calculatedDelay);
+  tickTvClock();
+  const tvStr = fmtMMSS(tvTotalSec);
+  if (resEl) resEl.innerHTML = `<span style="color:#4ade80;">🎯 TV Clock ${tvStr} • Delay set to ${calculatedDelay}s</span>`;
+  showToast(`🎯 TV Matched (${calculatedDelay}s delay)`);
+};
+
+window.syncWhistleOnTv = function() {
+  const resEl = document.getElementById('stoppageTapResult');
+  const elapsed = Math.max(0, Math.floor((Date.now() - liveClockState.lastSyncTime) / 1000));
+  const stopElapsed = (typeof liveClockState.stoppageElapsed === 'number' && liveClockState.stoppageElapsed < 9000)
+    ? (liveClockState.stoppageElapsed + elapsed) : -1;
+  if (stopElapsed < 0 || stopElapsed > 300) {
+    if (resEl) resEl.innerHTML = '<span style="color:#f87171;">⚠️ No recent referee whistle detected yet.</span>';
+    return;
+  }
+  const d = Math.min(120, stopElapsed);
+  sendQuickDelay(d);
+  tickTvClock();
+  if (resEl) resEl.innerHTML = `<span style="color:#4ade80;">🎯 Whistle synced! Delay: ${d}s</span>`;
+  showToast(`🎯 Whistle Synced (${d}s)`);
+};
+
+window.syncPuckDropOnTv = function() {
+  const resEl = document.getElementById('stoppageTapResult');
+  const elapsed = Math.max(0, Math.floor((Date.now() - liveClockState.lastSyncTime) / 1000));
+  const resumeElapsed = (typeof liveClockState.resumeElapsed === 'number' && liveClockState.resumeElapsed < 9000)
+    ? (liveClockState.resumeElapsed + elapsed) : -1;
+  if (resumeElapsed < 0 || resumeElapsed > 300) {
+    if (resEl) resEl.innerHTML = '<span style="color:#f87171;">⚠️ No recent puck drop detected yet.</span>';
+    return;
+  }
+  const d = Math.min(120, resumeElapsed);
+  sendQuickDelay(d);
+  tickTvClock();
+  if (resEl) resEl.innerHTML = `<span style="color:#4ade80;">🎯 Faceoff synced! Delay: ${d}s</span>`;
+  showToast(`🎯 Faceoff Synced (${d}s)`);
+};
+
+function updateDelayDisplays(v) {
+  const txt = (v === 0) ? '0s (Instant)' : v + 's delay';
+  if (liveDelayVal) liveDelayVal.textContent = txt;
+  if (delayVal) delayVal.textContent = (v === 0) ? '0s (Instantaneous)' : v + 's delay';
+  const qt = document.getElementById('liveDelayQuickTag');
+  if (qt) qt.textContent = `Delay: ${v}s`;
+  if (delaySlider && parseInt(delaySlider.value, 10) !== v) delaySlider.value = v;
+  liveClockState.delaySec = v;
+}
+
+function sendQuickDelay(v) {
+  lastUserDelayChange = Date.now();
+  updateDelayDisplays(v);
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ broadcastDelay: v })
+  }).catch(console.error);
+}
+
+if (delaySlider) {
+  delaySlider.oninput = () => {
+    const v = parseInt(delaySlider.value, 10) || 0;
+    lastUserDelayChange = Date.now();
+    updateDelayDisplays(v);
+    tickTvClock();
+  };
+  delaySlider.onchange = () => {
+    const v = parseInt(delaySlider.value, 10) || 0;
+    sendQuickDelay(v);
+    showToast(`⏱️ Delay set to ${v}s`);
+  };
+}
+
+window.quickSetPreset = (sec) => {
+  sendQuickDelay(sec);
+  tickTvClock();
+  showToast(`⏱️ Preset: ${sec}s delay`);
+};
+
+window.nudgeDelay = (delta) => {
+  const curD = (typeof liveClockState.delaySec === 'number') ? liveClockState.delaySec : 0;
+  const newD = Math.max(0, Math.min(120, curD + delta));
+  sendQuickDelay(newD);
+  tickTvClock();
+};
+
+// ==================== 3D GEOMETRY CANVAS RENDERER ====================
+const activeDrawers = { goal: false, opponent: false, powerplay: false, buzzer: false, intermission: false, win: false };
+
+window.toggleEventDrawer = function(eventName) {
+  const drawer = document.getElementById('drawer-' + eventName);
+  const arrow = document.getElementById('arrow-' + eventName);
+  if (!drawer) return;
+  const isOpen = (drawer.style.display !== 'none');
+  drawer.style.display = isOpen ? 'none' : 'block';
+  if (arrow) arrow.textContent = isOpen ? '▾' : '▴';
+  activeDrawers[eventName] = !isOpen;
+  if (!isOpen) scheduleVisualiser();
+};
+
+function getTeamColourHex(abbrev) {
+  const t = TEAMS.find(item => item[0] === abbrev);
+  return t ? t[2] : '#e63946';
+}
+
+function circDist(a, b) {
+  const d = Math.abs(a - b);
+  return d > 0.5 ? 1.0 - d : d;
+}
+
+function buildPreviewPoints(w, h, g) {
+  const cx = w / 2;
+  const l = g.ledLayout;
+  const hasRing = (l === 0 || l === 3 || l === 4);
+  const hasStrips4 = (l === 1 || l === 3);
+  const hasSpiral = (l === 2 || l === 4);
+  const hasBoth = hasRing && (hasStrips4 || hasSpiral);
+
+  const pts = [];
+  // Ring sits at bottom ellipse (cy = hasBoth ? h*0.77 : h*0.52)
+  if (hasRing) {
+    const R = g.ringLeds;
+    const cy = hasBoth ? h * 0.77 : h * 0.52;
+    const rx = hasBoth ? 74 : 66;
+    const ry = hasBoth ? 22 : 52;
+    for (let k = 0; k < R; k++) {
+      // Angle 0 = Front (bottom of 2.5D tilted ring, +90deg in screen coords so Front faces viewer!)
+      const angFrac = k / R;
+      const rad = Math.PI * 0.5 - angFrac * Math.PI * 2;
+      // Wait: viewed from front-top, Front (12 o'clock on top-down clock or front of unit):
+      // Let's put Front (Red) at bottom-center (+PI/2) and CW moving left->top->right or right->top->left?
+      // Looking from above: CW from bottom (6 o'clock screen = Front facing viewer) goes Left (9), Top (12), Right (3)
+      const screenRad = Math.PI * 0.5 + angFrac * Math.PI * 2;
+      const x = cx + rx * Math.cos(screenRad);
+      const y = cy + ry * Math.sin(screenRad);
+      const depth = Math.sin(screenRad); // +1 front, -1 back
+      pts.push({ x, y, depth, angle: angFrac, height: 0, zone: 0, localIdx: k });
+    }
+  }
+
+  // Tower occupies upper cylinder (yTop..yBot)
+  const yBot = hasBoth ? h * 0.65 : h * 0.85;
+  const yTop = hasBoth ? h * 0.14 : h * 0.16;
+
+  if (hasStrips4) {
+    const cols = 4;
+    const S = g.stripLeds;
+    const rx = 44;
+    const ry = 13;
+    for (let col = 0; col < cols; col++) {
+      const angFrac = col * 0.25;
+      const screenRad = Math.PI * 0.5 + angFrac * Math.PI * 2;
+      const colX = cx + rx * Math.cos(screenRad);
+      const depth = Math.sin(screenRad);
+      const yOff = depth * ry * 0.6;
+      for (let row = 0; row < S; row++) {
+        const hf = (S > 1) ? (row / (S - 1)) : 0.5;
+        const y = yBot - hf * (yBot - yTop) + yOff;
+        pts.push({ x: colX, y, depth, angle: angFrac, height: hf, zone: 1, localIdx: col * S + row });
+      }
+    }
+  }
+
+  if (hasSpiral) {
+    const N = g.spiralLeds;
+    const turns = g.spiralTurns;
+    const rx = 30;
+    const ry = 8;
+    const offFrac = g.stripOffset * 0.25;
+    for (let k = 0; k < N; k++) {
+      const hf = (N > 1) ? (k / (N - 1)) : 0.5;
+      let a = ((k / N) * turns) % 1.0;
+      if (g.stripReverse) a = (1.0 - a) % 1.0;
+      a = (a + offFrac) % 1.0;
+      const screenRad = Math.PI * 0.5 + a * Math.PI * 2;
+      const x = cx + rx * Math.cos(screenRad);
+      const depth = Math.sin(screenRad);
+      const y = yBot - hf * (yBot - yTop) + depth * ry;
+      pts.push({ x, y, depth, angle: a, height: hf, zone: 1, localIdx: k });
+    }
+  }
+
+  // Sort back-to-front for clean 3D depth occlusion
+  pts.sort((a, b) => a.depth - b.depth);
+  return pts;
+}
+
+function renderCanvasWithState(ctx, w, h, pts, getColor) {
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle Front label at bottom center
+  ctx.fillStyle = 'rgba(255,255,255,0.32)';
+  ctx.font = 'bold 10px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('▲ FRONT', w / 2, h - 5);
+
+  const rBase = Math.max(2.6, Math.min(5.5, Math.floor(150 / Math.max(12, pts.length)) + 2));
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const st = getColor(p);
+    const radius = rBase * (0.85 + 0.22 * p.depth);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, radius, 0, 2 * Math.PI);
+    ctx.fillStyle = st.fill;
+    ctx.globalAlpha = st.alpha;
+    ctx.fill();
+    ctx.globalAlpha = 1.0;
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.stroke();
+  }
+}
+
+let previewStep = 0;
+let rafId = null;
+
+function needsVisualiserLoop() {
+  if (document.hidden) return false;
+  if (currentTab === 'lights') return true;
+  if (currentTab === 'events') {
+    return Object.values(activeDrawers).some(Boolean);
+  }
+  return false;
+}
+
+function scheduleVisualiser() {
+  if (!rafId && needsVisualiserLoop()) {
+    rafId = requestAnimationFrame(renderAllVisualisers);
+  }
+}
+
+function renderAllVisualisers() {
+  rafId = null;
+  if (!needsVisualiserLoop()) return;
+
+  readGeomFromUI();
+  const teamHex = getTeamColourHex(teamSelect.value);
+  const isClassicRed = document.getElementById('chkGoalClassicRed').checked;
+  const goalHex = isClassicRed ? '#e63946' : teamHex;
+
+  if (currentTab === 'lights') {
+    const ringCanvas = document.getElementById('ringCanvas');
+    if (ringCanvas) {
+      const ctx = ringCanvas.getContext('2d');
+      const pts = buildPreviewPoints(ringCanvas.width, ringCanvas.height, geomState);
+
+      if (alignActive) {
+        const cwSweep = ((previewStep / 2.2) % 32) / 32;
+        const riseH = ((previewStep / 2.2) % 24) / 23;
+        renderCanvasWithState(ctx, ringCanvas.width, ringCanvas.height, pts, (p) => {
+          if (p.zone === 0) {
+            if (alignSubMode === 2) return { fill: '#22262d', alpha: 0.12 };
+            if (p.localIdx === 0) return { fill: '#ff2020', alpha: 1.0 };
+            if (p.localIdx === 1) return { fill: '#20ff40', alpha: 1.0 };
+            if (circDist(p.angle, cwSweep) < 0.055) return { fill: '#00e5ff', alpha: 1.0 };
+            return { fill: '#3b4a5e', alpha: 0.3 };
+          } else {
+            if (alignSubMode === 1) return { fill: '#22262d', alpha: 0.12 };
+            if (p.height <= 0.22) {
+              if (circDist(p.angle, 0.0) < 0.065) return { fill: '#ff2020', alpha: 1.0 };
+              if (circDist(p.angle, 0.25) < 0.065) return { fill: '#20ff40', alpha: 1.0 };
+            }
+            const hd = Math.abs(p.height - riseH);
+            if (hd < 0.16) return { fill: '#ffaa00', alpha: 0.35 + 0.65 * (1 - hd / 0.16) };
+            return { fill: '#553a14', alpha: 0.25 };
+          }
+        });
+      } else {
+        const idleEffRaw = parseInt(document.getElementById('idleEffect').value, 10);
+        const idleEff = isNaN(idleEffRaw) ? 1 : idleEffRaw;
+        const headAngle = ((previewStep / 4) % 24) / 24;
+        renderCanvasWithState(ctx, ringCanvas.width, ringCanvas.height, pts, (p) => {
+          if (idleEff === 0) return { fill: '#333333', alpha: 0.08 };
+          if (idleEff === 1) return { fill: teamHex, alpha: 0.15 + 0.68 * (Math.sin(previewStep * 0.05) + 1) / 2 };
+          if (idleEff === 2) return { fill: teamHex, alpha: 0.72 };
+          if (idleEff === 3) {
+            const f = Math.sin(previewStep * 0.18 + p.localIdx * 2.1) + Math.sin(previewStep * 0.35 + p.localIdx * 4.7);
+            return { fill: '#ff7700', alpha: 0.22 + 0.65 * ((f + 2) / 4) };
+          }
+          const d = circDist(p.angle, headAngle);
+          return { fill: teamHex, alpha: d < 0.06 ? 0.95 : (d < 0.15 ? 0.35 : 0.08) };
+        });
+      }
+
+      const cap = document.getElementById('previewCaption');
+      if (cap && previewStep % 15 === 0) {
+        const names = ['Ring Only', '4 Parallel Strips', 'Center Rod Spiral', 'Ring + 4 Strips', 'Ring + Spiral'];
+        cap.textContent = alignActive
+          ? `${names[geomState.ledLayout]} • LIVE ALIGNMENT ACTIVE`
+          : `${names[geomState.ledLayout]} (${Math.min(300, getLayoutTotal(geomState))} LEDs)`;
+      }
+    }
+  }
+
+  if (currentTab === 'events') {
+    const drawDrawer = (id, fn) => {
+      const c = document.getElementById(id);
+      if (!c) return;
+      const pts = buildPreviewPoints(c.width, c.height, geomState);
+      renderCanvasWithState(c.getContext('2d'), c.width, c.height, pts, fn);
+    };
+
+    if (activeDrawers.goal) {
+      const effect = parseInt(document.getElementById('effectSelect').value, 10) || 0;
+      const beamAngle = ((previewStep / 2.5) % 24) / 24;
+      drawDrawer('canvas-goal', (p) => {
+        if (effect === 0) {
+          const d = circDist(p.angle, beamAngle);
+          return { fill: d < 0.055 ? '#ffffff' : goalHex, alpha: d < 0.2 ? Math.max(0.15, 1.0 - (d / 0.2) * 0.85) : 0.08 };
+        } else if (effect === 1) {
+          const flash = (previewStep % 4 < 2);
+          return { fill: (previewStep % 8 < 4) ? '#ffffff' : goalHex, alpha: flash ? 1.0 : 0.08 };
+        } else if (effect === 2) {
+          return { fill: goalHex, alpha: 0.15 + 0.85 * (Math.sin(previewStep * 0.12) + 1) / 2 };
+        } else if (effect === 3) {
+          const isSideA = p.angle < 0.5;
+          const sideA = ((previewStep % 16) < 8);
+          const flashOn = (previewStep % 4 < 2);
+          return { fill: isSideA ? goalHex : '#ffffff', alpha: (flashOn && (sideA === isSideA)) ? 1.0 : 0.08 };
+        }
+        const sub = previewStep % 24;
+        return { fill: goalHex, alpha: (sub < 3 || (sub >= 6 && sub < 9)) ? 1.0 : 0.08 };
+      });
+    }
+    if (activeDrawers.opponent) {
+      drawDrawer('canvas-opponent', () => ({ fill: '#ff9800', alpha: (previewStep % 8 < 4) ? 0.95 : 0.12 }));
+    }
+    if (activeDrawers.powerplay) {
+      const lead = ((previewStep / 2) % 24) / 24;
+      drawDrawer('canvas-powerplay', (p) => {
+        const hit = circDist(p.angle, lead) < 0.1;
+        return { fill: hit ? '#ffd700' : teamHex, alpha: hit ? 1.0 : 0.25 };
+      });
+    }
+    if (activeDrawers.buzzer) {
+      drawDrawer('canvas-buzzer', () => ({ fill: (previewStep % 6 < 3) ? '#ff2222' : '#ffffff', alpha: (previewStep % 3 === 0) ? 1.0 : 0.08 }));
+    }
+    if (activeDrawers.intermission) {
+      drawDrawer('canvas-intermission', () => ({ fill: '#38bdf8', alpha: 0.18 + 0.55 * (Math.sin(previewStep * 0.04) + 1) / 2 }));
+    }
+    if (activeDrawers.win) {
+      drawDrawer('canvas-win', (p) => {
+        const hue = (previewStep * 5 + (p.angle + p.height * 0.25) * 360) % 360;
+        return { fill: `hsl(${hue}, 100%, 55%)`, alpha: 0.95 };
+      });
+    }
+  }
+
+  previewStep++;
+  rafId = requestAnimationFrame(renderAllVisualisers);
+}
+
+document.addEventListener('visibilitychange', scheduleVisualiser);
+navTabs.forEach(t => t.addEventListener('click', scheduleVisualiser));
+
+// ==================== WI-FI SCANNER & SYSTEM CONFIG ====================
+const wifiSelect = document.getElementById('wifiSelect');
+const wifiSsid = document.getElementById('wifiSsid');
+const btnRescan = document.getElementById('btnRescan');
+const wifiPass = document.getElementById('wifiPass');
+const apPass = document.getElementById('apPass');
+let savedSsid = '';
+let scanPollTimer = null;
+
+document.getElementById('btnTogglePass').onclick = () => {
+  const isP = wifiPass.type === 'password';
+  wifiPass.type = isP ? 'text' : 'password';
+  document.getElementById('btnTogglePass').textContent = isP ? '🔒' : '👁️';
+};
+document.getElementById('btnToggleApPass').onclick = () => {
+  const isP = apPass.type === 'password';
+  apPass.type = isP ? 'text' : 'password';
+  document.getElementById('btnToggleApPass').textContent = isP ? '🔒' : '👁️';
+};
+wifiSelect.onchange = () => {
+  if (wifiSelect.value && wifiSelect.value !== '__manual__') {
+    wifiSsid.value = wifiSelect.value;
+    setDirty(true);
+  }
+};
+
+function renderNetworks(networks) {
+  const map = new Map();
+  networks.forEach(n => {
+    if (!n.ssid) return;
+    if (!map.has(n.ssid) || map.get(n.ssid).rssi < n.rssi) map.set(n.ssid, n);
+  });
+  const unique = Array.from(map.values()).sort((a, b) => b.rssi - a.rssi);
+  wifiSelect.innerHTML = '';
+  const def = document.createElement('option');
+  def.value = ''; def.disabled = true; def.textContent = '-- Select your Wi-Fi network --';
+  wifiSelect.appendChild(def);
+
+  let foundSaved = false;
+  unique.forEach(net => {
+    const opt = document.createElement('option');
+    opt.value = net.ssid;
+    const icon = net.rssi >= -60 ? '📶' : (net.rssi >= -75 ? '🛜' : '📡');
+    opt.textContent = `${icon} ${net.ssid} (${net.rssi} dBm, ${net.secure ? '🔒' : '🔓'})`;
+    if (savedSsid && net.ssid === savedSsid) {
+      opt.selected = true; foundSaved = true; wifiSsid.value = net.ssid;
+    }
+    wifiSelect.appendChild(opt);
+  });
+
+  if (savedSsid && !foundSaved) {
+    const sOpt = document.createElement('option');
+    sOpt.value = savedSsid; sOpt.selected = true; sOpt.textContent = `📶 ${savedSsid} (Saved)`;
+    wifiSelect.appendChild(sOpt);
+    wifiSsid.value = savedSsid;
+  }
+  const mOpt = document.createElement('option');
+  mOpt.value = '__manual__'; mOpt.textContent = '✍️ Enter SSID Manually...';
+  wifiSelect.appendChild(mOpt);
+  if (!savedSsid && !foundSaved) def.selected = true;
+}
+
+function fetchScan(retry = 0) {
+  if (scanPollTimer) clearTimeout(scanPollTimer);
+  fetch('/api/scan').then(r => r.json()).then(data => {
+    if (data && data.scanning) {
+      btnRescan.textContent = '⏳ Scanning...'; btnRescan.disabled = true;
+      if (retry < 8) scanPollTimer = setTimeout(() => fetchScan(retry + 1), 1500);
+      else { btnRescan.textContent = '🔄 Rescan'; btnRescan.disabled = false; }
+    } else if (Array.isArray(data)) {
+      btnRescan.textContent = '🔄 Rescan'; btnRescan.disabled = false;
+      renderNetworks(data);
+    }
+  }).catch(() => { btnRescan.textContent = '🔄 Rescan'; btnRescan.disabled = false; });
+}
+
+btnRescan.onclick = () => {
+  btnRescan.textContent = '⏳ Scanning...'; btnRescan.disabled = true;
+  wifiSelect.innerHTML = '<option value="" disabled selected>🔍 Scanning...</option>';
+  fetch('/api/scan', { method: 'POST' })
+    .then(() => { scanPollTimer = setTimeout(() => fetchScan(0), 1000); })
+    .catch(() => fetchScan(0));
+};
+
+function applyConfigToUI(cfg) {
+  loadedConfig = cfg;
+  if (cfg.deviceName) {
+    document.getElementById('deviceNameInput').value = cfg.deviceName;
+    document.getElementById('titleDeviceName').textContent = '🚨 ' + cfg.deviceName;
+  }
+  if (cfg.team) teamSelect.value = cfg.team;
+  if (cfg.hwLights !== undefined) chkHwLights.checked = !!cfg.hwLights;
+  if (cfg.hwSpeaker !== undefined) chkHwSpeaker.checked = !!cfg.hwSpeaker;
+  if (cfg.hwDisplay !== undefined) chkHwDisplay.checked = !!cfg.hwDisplay;
+  updateHardwareVisibility();
+
+  if (cfg.ledLayout !== undefined) elLedLayout.value = cfg.ledLayout;
+  if (cfg.ringLeds !== undefined) elRingLeds.value = cfg.ringLeds;
+  else if (cfg.numLeds) elRingLeds.value = cfg.numLeds;
+  if (cfg.stripLeds !== undefined) elStripLeds.value = cfg.stripLeds;
+  if (cfg.spiralLeds !== undefined) elSpiralLeds.value = cfg.spiralLeds;
+  if (cfg.spiralTurns !== undefined) elSpiralTurns.value = cfg.spiralTurns;
+  if (cfg.ringFirst !== undefined) elRingFirst.value = cfg.ringFirst ? '1' : '0';
+  if (cfg.ringOffset !== undefined) geomState.ringOffset = cfg.ringOffset;
+  if (cfg.ledReverse !== undefined) elLedReverse.checked = !!cfg.ledReverse;
+  if (cfg.stripOffset !== undefined) geomState.stripOffset = cfg.stripOffset;
+  if (cfg.stripReverse !== undefined) elStripReverse.checked = !!cfg.stripReverse;
+  if (cfg.stripSerpentine !== undefined) elStripSerp.checked = !!cfg.stripSerpentine;
+  if (cfg.verticalFlip !== undefined) elVertFlip.checked = !!cfg.verticalFlip;
+  updateLedGeometryUI(false);
+
+  if (cfg.idleEffect !== undefined) document.getElementById('idleEffect').value = cfg.idleEffect;
+  if (cfg.brightness) {
+    brightSlider.value = cfg.brightness;
+    brightVal.textContent = Math.round((cfg.brightness / 255) * 100) + '%';
+  }
+  if (cfg.volume !== undefined) {
+    volSlider.value = cfg.volume;
+    volVal.textContent = cfg.volume == 0 ? 'Mute' : 'Level ' + cfg.volume;
+  }
+  if (cfg.hornDuration) {
+    hornSlider.value = cfg.hornDuration;
+    hornVal.textContent = cfg.hornDuration + 's';
+  }
+  if (cfg.effectStyle !== undefined) document.getElementById('effectSelect').value = cfg.effectStyle;
+  if (cfg.goalClassicRed !== undefined) document.getElementById('chkGoalClassicRed').checked = !!cfg.goalClassicRed;
+  document.getElementById('chkOpponent').checked = !!cfg.alertOpponent;
+  if (cfg.alertOpponentSound !== undefined) document.getElementById('chkOpponentSound').checked = !!cfg.alertOpponentSound;
+  document.getElementById('chkPowerPlay').checked = !!cfg.alertPowerPlay;
+  if (cfg.alertPowerPlaySound !== undefined) document.getElementById('chkPowerPlaySound').checked = !!cfg.alertPowerPlaySound;
+  document.getElementById('chkBuzzer').checked = !!cfg.alertBuzzer;
+  if (cfg.alertBuzzerSound !== undefined) document.getElementById('chkBuzzerSound').checked = !!cfg.alertBuzzerSound;
+  if (cfg.alertIntermission !== undefined) document.getElementById('chkIntermission').checked = !!cfg.alertIntermission;
+  document.getElementById('chkWin').checked = !!cfg.alertWin;
+  if (cfg.alertWinSound !== undefined) document.getElementById('chkWinSound').checked = !!cfg.alertWinSound;
+  if (cfg.broadcastDelay !== undefined) updateDelayDisplays(cfg.broadcastDelay);
+  if (cfg.ssid) { savedSsid = cfg.ssid; wifiSsid.value = cfg.ssid; }
+  if (cfg.apPass !== undefined) apPass.value = cfg.apPass;
+  wifiPass.value = '';
+  setDirty(false);
+}
+
+fetch('/api/config').then(r => r.json()).then(cfg => {
+  applyConfigToUI(cfg);
+  fetchScan();
+}).catch(console.error);
+
+document.getElementById('btnDiscard').onclick = () => {
+  if (alignActive) stopAlignmentTest();
+  if (loadedConfig) applyConfigToUI(loadedConfig);
+  showToast('↩️ Unsaved changes discarded');
+};
+
+let deviceMacHostname = 'goallight.local';
+function deriveHostname(name, fallback) {
+  if (!name || !name.trim()) return fallback || 'goallight.local';
+  const trimmed = name.trim();
+  const m = trimmed.match(/^(?:NHL\s+Goal\s+Light|Goal\s+Light)(?:\s*[-_ ]*\s*(.*))?$/i);
+  if (m) {
+    const suffix = m[1] ? m[1].trim() : '';
+    if (suffix) return 'goallight-' + suffix.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.local';
+    return fallback || 'goallight.local';
+  }
+  const slug = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return (slug || 'goallight') + '.local';
+}
+
+window.setUpcomingView = function(view) {
+  const isSimple = (view === 'simple');
+  document.getElementById('btnViewSimple').classList.toggle('active', isSimple);
+  document.getElementById('btnViewDetailed').classList.toggle('active', !isSimple);
+  document.getElementById('upcomingSimpleView').style.display = isSimple ? 'block' : 'none';
+  document.getElementById('upcomingDetailedView').style.display = isSimple ? 'none' : 'block';
+};
+
+function refreshStatus() {
+  fetch('/api/status').then(r => r.json()).then(s => {
+    const badge = document.getElementById('statusBadge');
+    const ppBadge = document.getElementById('ppBadge');
+    if (s.system && s.system.deviceName) {
+      document.getElementById('titleDeviceName').textContent = '🚨 ' + s.system.deviceName;
+    }
+    if (s.system && s.system.team) {
+      if (liveClockState.trackedTeam && liveClockState.trackedTeam !== s.system.team) {
+        tvClock.initialized = false;
+      }
+      liveClockState.trackedTeam = s.system.team;
+    }
+    if (!userNavigated && s.system && s.system.isApMode) switchTab('system');
+
+    const isLive = (s.game && s.game.state === 'LIVE');
+    document.getElementById('liveModePill').style.display = isLive ? 'inline-block' : 'none';
+    if (ppBadge) ppBadge.style.display = (isLive && s.game.powerPlayActive) ? 'inline-block' : 'none';
+
+    if (isLive) {
+      badge.className = 'badge live';
+      badge.textContent = `● LIVE: ${s.game.awayAbbrev} ${s.game.awayScore} - ${s.game.homeScore} ${s.game.homeAbbrev}`;
+      document.getElementById('liveAwayTeam').textContent = s.game.awayAbbrev || 'AWY';
+      document.getElementById('liveAwayScore').textContent = s.game.awayScore;
+      document.getElementById('liveHomeTeam').textContent = s.game.homeAbbrev || 'HME';
+      document.getElementById('liveHomeScore').textContent = s.game.homeScore;
+
+      const playText = s.game.lastPlay || '';
+      if (playText && playText !== lastPlayTracker.text) {
+        lastPlayTracker.text = playText;
+        const elapsedSec = (typeof s.game.lastPlayElapsed === 'number') ? s.game.lastPlayElapsed : 0;
+        lastPlayTracker.detectedTime = Date.now() - (elapsedSec * 1000);
+      }
+      document.getElementById('liveLastPlay').textContent = playText || '⏳ Waiting for game action...';
+      document.getElementById('syncLastPlayText').textContent = playText || '⏳ Waiting for live game action...';
+      document.getElementById('syncNhlPeriod').textContent = `Period ${s.game.period}`;
+      if (s.game.recentPlays) renderRecentPlaysTimeline(s.game.recentPlays);
+
+      if (s.game.espEpoch) {
+        document.getElementById('diagDeviceTime').textContent = new Date(s.game.espEpoch * 1000).toLocaleTimeString();
+      }
+      if (s.game.apiDate) {
+        try { document.getElementById('diagApiDate').textContent = new Date(s.game.apiDate).toLocaleTimeString(); }
+        catch(e) { document.getElementById('diagApiDate').textContent = s.game.apiDate; }
+      }
+      if (typeof s.game.apiAge !== 'undefined') document.getElementById('diagCacheAge').textContent = s.game.apiAge + 's';
+
+      liveClockState.active = true;
+      const newPeriod = s.game.period || 1;
+      liveClockState.period = newPeriod;
+      const newOfficialSec = (typeof s.game.secondsRemaining === 'number' && s.game.secondsRemaining >= 0) ? s.game.secondsRemaining : parseClockSeconds(s.game.timeRemaining);
+      const isRunning = !!s.game.running;
+      const isInterm = !!s.game.inIntermission;
+      liveClockState.inIntermission = isInterm;
+      liveClockState.running = isRunning;
+      liveClockState.officialSeconds = newOfficialSec;
+      liveClockState.stoppageElapsed = (typeof s.game.stoppageElapsed === 'number') ? s.game.stoppageElapsed : 9999;
+      liveClockState.resumeElapsed = (typeof s.game.resumeElapsed === 'number') ? s.game.resumeElapsed : 9999;
+      liveClockState.stoppageSeconds = (typeof s.game.stoppageSeconds === 'number') ? s.game.stoppageSeconds : newOfficialSec;
+      liveClockState.lastSyncTime = Date.now();
+
+      if (!tvClock.initialized && s.game.timeRemaining && s.game.timeRemaining !== '--:--') {
+        liveClockState.delaySec = (typeof s.game.broadcastDelay === 'number') ? s.game.broadcastDelay : 0;
+        seedArenaHistory(Date.now(), newOfficialSec, isRunning, newPeriod, isInterm, liveClockState.stoppageSeconds, liveClockState.stoppageElapsed, liveClockState.resumeElapsed);
+        tvClock.initialized = true;
+      }
+      recordArenaSnapshot(Date.now(), newOfficialSec, isRunning, newPeriod, isInterm);
+
+      if (document.activeElement !== delaySlider && (Date.now() - lastUserDelayChange > 8000)) {
+        if (typeof s.game.broadcastDelay === 'number') updateDelayDisplays(s.game.broadcastDelay);
+      }
+      tickTvClock();
+      document.getElementById('liveIntermissionNote').style.display = isInterm ? 'inline' : 'none';
+      document.getElementById('liveStatusSubtext').textContent = isInterm ? 'Intermission in progress.' : (isRunning ? 'Live play in progress.' : 'Play stopped by whistle.');
+    } else if (s.system && s.system.connected) {
+      liveClockState.active = false;
+      badge.className = 'badge';
+      badge.textContent = `Online (${s.system.team})`;
+      document.getElementById('liveGameClock').textContent = 'No Live Game';
+      document.getElementById('syncNhlClock').textContent = '--:--';
+      document.getElementById('syncNhlPeriod').textContent = 'No Live Game Right Now';
+      document.getElementById('liveLastPlay').textContent = 'No game currently active.';
+      document.getElementById('liveIntermissionNote').style.display = 'none';
+      document.getElementById('liveStatusSubtext').textContent = 'Watching NHL schedule for next puck drop.';
+    } else {
+      liveClockState.active = false;
+      badge.className = 'badge';
+      badge.textContent = 'AP Setup Mode (192.168.4.1)';
+      document.getElementById('liveGameClock').textContent = 'Setup Mode';
+      document.getElementById('liveLastPlay').textContent = 'Connect device to home Wi-Fi.';
+      document.getElementById('liveStatusSubtext').textContent = 'Configure home Wi-Fi on the System tab.';
+    }
+
+    if (s.upcoming && s.upcoming.valid) {
+      const up = s.upcoming;
+      const isHome = !!up.isHome;
+      const myTeam = s.system ? s.system.team : 'TOR';
+      const opp = up.opponent || 'OPP';
+      const oppName = up.opponentName || opp;
+      const homeAbbrev = isHome ? myTeam : opp;
+      const awayAbbrev = isHome ? opp : myTeam;
+      let dateStr = up.date || '', timeStr = '';
+      if (up.timeUTC) {
+        try {
+          const d = new Date(up.timeUTC);
+          dateStr = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+          timeStr = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        } catch(e) { timeStr = up.timeUTC; }
+      }
+      document.getElementById('upSimpleAway').textContent = awayAbbrev;
+      document.getElementById('upSimpleHome').textContent = homeAbbrev;
+      document.getElementById('upSimpleAwayLabel').textContent = isHome ? `Away (${opp})` : `${myTeam} (Away)`;
+      document.getElementById('upSimpleHomeLabel').textContent = isHome ? `${myTeam} (Home)` : `Home (${opp})`;
+      document.getElementById('upSimpleDate').textContent = dateStr;
+      document.getElementById('upSimpleTime').textContent = timeStr || 'Time TBA';
+      document.getElementById('upSimpleVenue').textContent = '📍 ' + (up.venue || 'Arena TBD');
+      document.getElementById('upSimpleBroadcasts').textContent = '📺 ' + (up.broadcasts || 'TV TBA');
+      document.getElementById('upDetMatchupTitle').textContent = `${awayAbbrev} @ ${homeAbbrev} (${oppName})`;
+      const badgeEl = document.getElementById('upDetHomeAwayBadge');
+      if (badgeEl) {
+        badgeEl.textContent = isHome ? '🏠 Home Game' : '✈️ Road Game';
+        badgeEl.style.background = isHome ? 'rgba(46,160,67,0.15)' : 'rgba(230,57,70,0.15)';
+        badgeEl.style.color = isHome ? 'var(--success)' : 'var(--accent)';
+      }
+      document.getElementById('upDetDate').textContent = dateStr || 'TBD';
+      document.getElementById('upDetTime').textContent = timeStr ? `${timeStr} (Local Time)` : 'Time TBA';
+      document.getElementById('upDetVenue').textContent = up.venue || 'Arena TBA';
+      document.getElementById('upDetBroadcasts').textContent = up.broadcasts || 'Broadcasters pending';
+      document.getElementById('upDetRadio').textContent = `${myTeam} Audio Network & NHL App`;
+      if (up.gameId) document.getElementById('upDetNhlLink').href = `https://www.nhl.com/gamecenter/${up.gameId}`;
+    } else {
+      document.getElementById('upSimpleDate').textContent = 'No Games Scheduled This Week';
+      document.getElementById('upSimpleTime').textContent = 'Off';
+      document.getElementById('upSimpleVenue').textContent = '📍 Off-season or bye week';
+      document.getElementById('upSimpleBroadcasts').textContent = 'NHL.com';
+    }
+
+    if (s.system) {
+      if (s.system.version) document.getElementById('curVer').textContent = 'v' + s.system.version;
+      if (s.system.freeHeap) document.getElementById('diagHeap').textContent = `${Math.round(s.system.freeHeap / 1024)} KB`;
+      document.getElementById('diagIp').textContent = window.location.hostname;
+      if (s.system.hostname) {
+        deviceMacHostname = s.system.hostname;
+        const lbl = document.getElementById('lblMdnsUrl');
+        const devInp = document.getElementById('deviceNameInput');
+        if (lbl && devInp && document.activeElement !== devInp) {
+          lbl.textContent = 'http://' + deriveHostname(devInp.value, deviceMacHostname);
+        }
+      }
+    }
+  }).catch(() => {});
+}
+setInterval(tickTvClock, 250);
+setInterval(refreshStatus, 2500);
+refreshStatus();
+
+const devInput = document.getElementById('deviceNameInput');
+if (devInput) {
+  devInput.addEventListener('input', function() {
+    const lbl = document.getElementById('lblMdnsUrl');
+    if (lbl) lbl.textContent = 'http://' + deriveHostname(this.value, deviceMacHostname);
+  });
+}
+
+// ==================== EVENT SIMULATOR STUDIO ====================
+const simEvent = document.getElementById('simEventSelect');
+const simEffectGroup = document.getElementById('simEffectGroup');
+const simEffect = document.getElementById('simEffectSelect');
+if (simEvent && simEffectGroup) {
+  simEvent.onchange = () => { simEffectGroup.style.display = (simEvent.value === 'goal') ? 'block' : 'none'; };
+}
+
+document.getElementById('btnRunSimTest').onclick = () => {
+  fetch('/api/test', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      event: simEvent ? simEvent.value : 'goal',
+      effect: simEffect ? (parseInt(simEffect.value, 10) || 0) : 0,
+      light: document.getElementById('chkSimLights').checked,
+      horn: document.getElementById('chkSimHorn').checked,
+      display: document.getElementById('chkSimDisplay').checked
+    })
+  }).then(() => showToast('🧪 Event test triggered')).catch(console.error);
+};
+
+document.getElementById('btnStopSimTest').onclick = () => {
+  fetch('/api/test', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ event: 'stop' })
+  }).then(() => showToast('⏹️ Returned to idle')).catch(console.error);
+};
+
+// ==================== SAVE & APPLY CONFIG ====================
+const saveModal = document.getElementById('saveModal');
+const modalIcon = document.getElementById('modalIcon');
+const modalTitle = document.getElementById('modalTitle');
+const modalBody = document.getElementById('modalBody');
+const modalBar = document.getElementById('modalBar');
+const modalInstructions = document.getElementById('modalInstructions');
+const modalBtn = document.getElementById('modalBtn');
+const modalHostLink = document.getElementById('modalHostLink');
+
+document.getElementById('btnSave').onclick = () => {
+  readGeomFromUI();
+  let targetSsid = wifiSsid.value.trim();
+  if (!targetSsid && wifiSelect.value && wifiSelect.value !== '__manual__') {
+    targetSsid = wifiSelect.value;
+    wifiSsid.value = targetSsid;
+  }
+  if (window.location.hostname === '192.168.4.1' && !targetSsid) {
+    alert('⚠️ Please select or enter your Wi-Fi Network Name (SSID) before saving!');
+    switchTab('system');
+    return;
+  }
+
+  const devName = document.getElementById('deviceNameInput').value.trim() || 'NHL Goal Light';
+  const targetHost = deriveHostname(devName, deviceMacHostname);
+  const idleVal = parseInt(document.getElementById('idleEffect').value, 10);
+
+  const data = {
+    deviceName: devName,
+    team: teamSelect.value,
+    hwLights: chkHwLights.checked,
+    hwSpeaker: chkHwSpeaker.checked,
+    hwDisplay: chkHwDisplay.checked,
+    ledLayout: geomState.ledLayout,
+    ringLeds: geomState.ringLeds,
+    stripLeds: geomState.stripLeds,
+    spiralLeds: geomState.spiralLeds,
+    spiralTurns: geomState.spiralTurns,
+    ringFirst: geomState.ringFirst,
+    ringOffset: geomState.ringOffset,
+    ledReverse: geomState.ledReverse,
+    stripOffset: geomState.stripOffset,
+    stripReverse: geomState.stripReverse,
+    stripSerpentine: geomState.stripSerpentine,
+    verticalFlip: geomState.verticalFlip,
+    idleEffect: isNaN(idleVal) ? 1 : idleVal,
+    brightness: parseInt(brightSlider.value, 10),
+    volume: parseInt(volSlider.value, 10),
+    hornDuration: parseInt(hornSlider.value, 10),
+    effectStyle: parseInt(document.getElementById('effectSelect').value, 10),
+    goalClassicRed: document.getElementById('chkGoalClassicRed').checked,
+    alertOpponent: document.getElementById('chkOpponent').checked,
+    alertOpponentSound: document.getElementById('chkOpponentSound').checked,
+    alertPowerPlay: document.getElementById('chkPowerPlay').checked,
+    alertPowerPlaySound: document.getElementById('chkPowerPlaySound').checked,
+    alertBuzzer: document.getElementById('chkBuzzer').checked,
+    alertBuzzerSound: document.getElementById('chkBuzzerSound').checked,
+    alertIntermission: document.getElementById('chkIntermission').checked,
+    alertWin: document.getElementById('chkWin').checked,
+    alertWinSound: document.getElementById('chkWinSound').checked,
+    broadcastDelay: liveClockState.delaySec || 0,
+    ssid: targetSsid,
+    pass: wifiPass.value,
+    apPass: apPass.value
+  };
+
+  if (alignActive) {
+    alignActive = false;
+    const btn = document.getElementById('btnToggleAlign');
+    btn.textContent = '🎯 Start Live Alignment Test';
+    btn.classList.remove('active-toggle');
+    btn.classList.add('primary');
+    document.getElementById('alignZoneRow').style.display = 'none';
+  }
+
+  saveModal.style.display = 'flex';
+  modalBar.style.width = '20%';
+  modalTitle.textContent = 'Saving Settings...';
+  modalBody.textContent = 'Writing configuration to flash memory...';
+  modalInstructions.style.display = 'none';
+  modalBtn.style.display = 'none';
+
+  fetch('/api/config', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(data)
+  })
+  .then(r => r.json().catch(() => ({ success: true, restart: false })))
+  .then(res => {
+    loadedConfig = Object.assign({}, loadedConfig || {}, data);
+    setDirty(false);
+    if (res.restart) {
+      modalIcon.textContent = '🚨';
+      modalTitle.textContent = 'Connecting to Wi-Fi!';
+      modalBody.innerHTML = `Connecting to <strong>${targetSsid}</strong>... Rebooting now.`;
+      modalHostLink.href = 'http://' + targetHost;
+      modalHostLink.textContent = 'http://' + targetHost;
+      modalBtn.textContent = 'Open ' + targetHost;
+      modalBtn.onclick = () => { window.location.href = 'http://' + targetHost; };
+      modalInstructions.style.display = 'block';
+      let pct = 20;
+      const interval = setInterval(() => {
+        pct = Math.min(100, pct + 8);
+        modalBar.style.width = pct + '%';
+        if (pct >= 100) { clearInterval(interval); modalBtn.style.display = 'block'; }
+      }, 750);
+    } else {
+      modalIcon.textContent = '✅';
+      modalTitle.textContent = 'Settings Applied!';
+      modalBody.textContent = 'Your configuration has been saved to flash.';
+      modalBar.style.width = '100%';
+      setTimeout(() => { saveModal.style.display = 'none'; }, 1200);
+    }
+  })
+  .catch(() => {
+    modalIcon.textContent = '⚠️';
+    modalTitle.textContent = 'Save Interrupted';
+    modalBody.textContent = 'Could not confirm response. Check connection and refresh.';
+    modalBar.style.width = '100%';
+    setTimeout(() => { saveModal.style.display = 'none'; }, 1800);
+  });
+};
+
+// ==================== OTA UPDATES & REBOOT ====================
+const btnCheckUpdate = document.getElementById('btnCheckUpdate');
+const updateInfo = document.getElementById('updateInfo');
+const otaFile = document.getElementById('otaFile');
+const btnOtaUpload = document.getElementById('btnOtaUpload');
+const otaProgress = document.getElementById('otaProgress');
+const otaBar = document.getElementById('otaBar');
+const otaText = document.getElementById('otaText');
+
+function parseSemVer(vStr) {
+  if (!vStr) return [0, 0, 0, 0];
+  const parts = vStr.replace(/^v/i, '').trim().split(/[\.-]/).map(p => parseInt(p, 10) || 0);
+  while (parts.length < 4) parts.push(0);
+  return parts;
+}
+function compareVersions(vA, vB) {
+  const pA = parseSemVer(vA), pB = parseSemVer(vB);
+  for (let i = 0; i < Math.max(pA.length, pB.length); i++) {
+    if ((pA[i] || 0) > (pB[i] || 0)) return 1;
+    if ((pA[i] || 0) < (pB[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+btnCheckUpdate.onclick = () => {
+  btnCheckUpdate.textContent = 'Checking...';
+  const includeBeta = document.getElementById('chkIncludeBeta').checked;
+  const checkPagesManifest = () => fetch('https://revelrob.github.io/NHLGoalLight/manifest.json?t=' + Date.now())
+    .then(r => { if (!r.ok) throw new Error('No manifest'); return r.json(); })
+    .then(man => ({
+      tag_name: 'v' + man.version,
+      body: 'Latest release from NHL Goal Light update pipeline.',
+      html_url: 'https://revelrob.github.io/NHLGoalLight/',
+      assets: [{ name: 'firmware.bin', browser_download_url: 'https://revelrob.github.io/NHLGoalLight/builds/firmware.bin' }]
+    }));
+
+  const githubUrl = includeBeta
+    ? 'https://api.github.com/repos/RevelRob/NHLGoalLight/releases'
+    : 'https://api.github.com/repos/RevelRob/NHLGoalLight/releases/latest';
+
+  fetch(githubUrl)
+    .then(r => r.ok ? r.json() : checkPagesManifest())
+    .then(data => {
+      let rel = data;
+      if (Array.isArray(data)) {
+        let highest = null;
+        for (const r of data) {
+          const tag = r.tag_name || r.name || '';
+          if (!highest || compareVersions(tag, highest.tag_name || highest.name || '') > 0) highest = r;
+        }
+        rel = highest || data[0] || null;
+      }
+      return (!rel || (!rel.tag_name && !rel.name)) ? checkPagesManifest() : rel;
+    })
+    .catch(() => checkPagesManifest())
+    .then(rel => {
+      btnCheckUpdate.textContent = '🔍 Check GitHub';
+      const latestTag = rel.tag_name || rel.name || '';
+      const currentTag = document.getElementById('curVer').textContent.trim();
+      updateInfo.style.display = 'block';
+      const cmp = compareVersions(latestTag, currentTag);
+      if (cmp > 0 && latestTag) {
+        updateInfo.style.borderColor = '#e63946';
+        updateInfo.style.background = 'rgba(230,57,70,0.15)';
+        const binAsset = rel.assets && rel.assets.find(a => a.name.endsWith('.bin') && !a.name.includes('merged'));
+        const assetUrl = binAsset ? binAsset.browser_download_url : 'https://revelrob.github.io/NHLGoalLight/builds/firmware.bin';
+        const isBeta = rel.prerelease || latestTag.toLowerCase().includes('beta') || latestTag.toLowerCase().includes('rc');
+        updateInfo.innerHTML = `<strong>✨ ${isBeta ? '🧪 Beta Update' : 'New Update'} Available: ${latestTag}</strong><br>` +
+          `Release notes: ${rel.body ? rel.body.substring(0, 150) : 'Improvements and fixes'}<br><br>` +
+          `<button type="button" id="btn1ClickUpdate" class="primary" style="width:100%; margin-bottom:8px;">⚡ 1-Click Direct Install (${latestTag})</button>` +
+          `<details style="font-size:0.78rem; color:var(--text-muted);"><summary style="cursor:pointer; color:#58a6ff;">Manual Download</summary><div style="margin-top:8px;">` +
+          `<a href="${assetUrl}" target="_blank" style="display:inline-block; padding:5px 10px; background:var(--btn-bg); border:1px solid var(--border); color:var(--text); border-radius:6px; text-decoration:none; font-size:0.75rem; margin-right:8px;">📥 Download ${binAsset ? binAsset.name : 'firmware.bin'}</a>` +
+          `<a href="${rel.html_url || 'https://github.com/RevelRob/NHLGoalLight'}" target="_blank" style="color:#58a6ff; text-decoration:underline; font-size:0.75rem;">View on GitHub</a></div></details>`;
+
+        const btn1Click = document.getElementById('btn1ClickUpdate');
+        if (btn1Click) {
+          btn1Click.onclick = () => {
+            if (!confirm(`Install ${latestTag} directly on the Goal Light?`)) return;
+            btn1Click.disabled = true;
+            updateInfo.innerHTML = `<strong>⚡ Installing ${latestTag} from Cloud...</strong><br>` +
+              `<span id="cloudStatusText" style="font-size:0.82rem; color:var(--text-muted);">Connecting...</span><br><br>` +
+              `<div style="background:var(--border); border-radius:6px; height:12px; overflow:hidden;"><div id="cloudBar" style="background:var(--accent); height:100%; width:0%; transition:width 0.3s ease;"></div></div>`;
+            fetch('/api/ota-cloud', {
+              method: 'POST', headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({ url: assetUrl })
+            }).then(res => res.json()).then(data => {
+              if (!data.success) throw new Error(data.message || 'Cloud OTA failed to start');
+              let errCount = 0;
+              const pollInterval = setInterval(() => {
+                fetch('/api/ota-status').then(r => r.json()).then(st => {
+                  errCount = 0;
+                  const cb = document.getElementById('cloudBar');
+                  const stText = document.getElementById('cloudStatusText');
+                  if (cb) cb.style.width = st.percent + '%';
+                  if (stText) stText.textContent = st.totalBytes > 0
+                    ? `${st.message} (${st.percent}%, ${Math.round(st.bytesWritten / 1024)} KB / ${Math.round(st.totalBytes / 1024)} KB)`
+                    : (st.message || 'Updating...');
+                  if (st.success) {
+                    clearInterval(pollInterval);
+                    if (cb) cb.style.background = 'var(--success)';
+                    if (stText) stText.innerHTML = '<strong>✅ Flash verified! Rebooting Goal Light...</strong>';
+                    setTimeout(() => window.location.reload(), 6000);
+                  } else if (st.failed) {
+                    clearInterval(pollInterval);
+                    if (cb) cb.style.background = '#e63946';
+                    if (stText) stText.innerHTML = `<span style="color:#ff7b72;">❌ Update failed: ${st.message}</span>`;
+                  }
+                }).catch(() => {
+                  errCount++;
+                  if (errCount >= 6) {
+                    clearInterval(pollInterval);
+                    window.location.reload();
+                  }
+                });
+              }, 700);
+            }).catch(err => alert('Cloud OTA error: ' + err));
+          };
+        }
+      } else {
+        updateInfo.style.borderColor = 'var(--success)';
+        updateInfo.style.background = 'rgba(46,160,67,0.15)';
+        updateInfo.innerHTML = cmp < 0
+          ? `<strong>✅ Firmware Up to Date!</strong><br><span style="font-size:0.8rem; color:var(--text-muted);">Installed build (${currentTag}) is newer than public release (${latestTag}).</span>`
+          : `<strong>✅ Firmware Up to Date (${currentTag})</strong>`;
+      }
+    })
+    .catch(() => {
+      btnCheckUpdate.textContent = '🔍 Check GitHub';
+      updateInfo.style.display = 'block';
+      updateInfo.style.borderColor = 'var(--border)';
+      updateInfo.style.background = 'rgba(255,255,255,0.05)';
+      updateInfo.innerHTML = `Could not reach GitHub releases. Check <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" style="color:#58a6ff;">RevelRob/NHLGoalLight</a>.`;
+    });
+};
+
+otaFile.onchange = () => { btnOtaUpload.style.display = otaFile.files.length > 0 ? 'block' : 'none'; };
+btnOtaUpload.onclick = () => {
+  const file = otaFile.files[0];
+  if (!file) return;
+  if (file.name.toLowerCase().includes('merged')) {
+    alert('❌ Error: You selected merged.bin. For OTA updates, please select firmware.bin.');
+    return;
+  }
+  if (!confirm(`Flash ${file.name}? The goal light will reboot after installation.`)) return;
+  const formData = new FormData();
+  formData.append('update', file);
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/update', true);
+  otaProgress.style.display = 'block';
+  btnOtaUpload.disabled = true;
+  xhr.upload.onprogress = (e) => {
+    if (e.lengthComputable) {
+      const pct = Math.round((e.loaded / e.total) * 100);
+      otaBar.style.width = pct + '%';
+      otaText.textContent = `Installing: ${pct}%`;
+    }
+  };
+  xhr.onload = () => {
+    let resp = {};
+    try { resp = JSON.parse(xhr.responseText); } catch(e) {}
+    if (xhr.status === 200 && resp.success) {
+      otaText.textContent = '✅ Update complete! Rebooting in 6s...';
+      otaBar.style.background = 'var(--success)';
+      setTimeout(() => window.location.reload(), 6000);
+    } else {
+      otaText.textContent = '❌ Update failed: ' + (resp.error || xhr.responseText || 'Flash error');
+      otaBar.style.background = '#e63946';
+      btnOtaUpload.disabled = false;
+    }
+  };
+  xhr.onerror = () => { otaText.textContent = '❌ Upload error or connection lost.'; btnOtaUpload.disabled = false; };
+  xhr.send(formData);
+};
+
+document.getElementById('btnRestartDevice').onclick = () => {
+  if (!confirm('Reboot the Goal Light now?')) return;
+  fetch('/api/reboot', { method: 'POST' })
+    .then(() => {
+      showToast('🔄 Rebooting Goal Light...');
+      setTimeout(() => window.location.reload(), 4500);
+    })
+    .catch(() => showToast('⚠️ Reboot request failed'));
+};
+</script>
+</body>
+</html>

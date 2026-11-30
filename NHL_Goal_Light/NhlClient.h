@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include "Config.h"
@@ -34,6 +35,7 @@ struct GameStatus {
   int secondsRemaining;
   bool clockRunning;
   bool inIntermission;
+  bool powerPlayActive;
   String situationCode;
   String lastPlay;
   unsigned long lastPlayMillis;
@@ -65,11 +67,22 @@ struct UpcomingGame {
   bool isHome;         // true if teamAbbrev is home team
 };
 
+struct NhlEvents {
+  bool teamGoal;
+  bool opponentGoal;
+  bool powerPlay;
+  bool gameWin;
+  bool periodStart;
+  bool intermissionChanged;
+  bool inIntermission;
+};
+
 class NhlClient {
 private:
   String teamAbbrev;
   GameStatus currentStatus;
   UpcomingGame upcoming;
+  NhlEvents pendingEvents;
   int lastWatchedScore;
   int lastOpponentScore;
   unsigned long lastPollTime;
@@ -79,20 +92,28 @@ private:
   uint16_t broadcastDelaySec;
   unsigned long finalDetectedMillis;
   bool winCelebrated;
+  volatile bool paused;
+  volatile uint32_t stateGeneration;
+  SemaphoreHandle_t stateMutex;
+  TaskHandle_t pollTaskHandle;
 
-public:
-  NhlClient() : teamAbbrev("TOR"),
-                lastWatchedScore(-1),
-                lastOpponentScore(-1),
-                lastPollTime(0),
-                pollIntervalMs(2000),
-                lastClockTick(0),
-                initialSnapshot(true),
-                broadcastDelaySec(0),
-                finalDetectedMillis(0),
-                winCelebrated(false) {
+  void lock() {
+    if (stateMutex) xSemaphoreTake(stateMutex, portMAX_DELAY);
+  }
+
+  void unlock() {
+    if (stateMutex) xSemaphoreGive(stateMutex);
+  }
+
+  void resetInternal() {
+    stateGeneration++;
+    lastWatchedScore = -1;
+    lastOpponentScore = -1;
+    initialSnapshot = true;
     currentStatus.state = STATE_UNKNOWN;
     currentStatus.gameId = 0;
+    currentStatus.homeAbbrev = "";
+    currentStatus.awayAbbrev = "";
     currentStatus.homeScore = 0;
     currentStatus.awayScore = 0;
     currentStatus.period = 0;
@@ -100,38 +121,8 @@ public:
     currentStatus.secondsRemaining = 0;
     currentStatus.clockRunning = false;
     currentStatus.inIntermission = false;
-    currentStatus.lastPlay = "";
-    currentStatus.lastPlayMillis = 0;
-    currentStatus.lastPlayEpoch = 0;
-    currentStatus.lastPollEpoch = 0;
-    currentStatus.apiServerDate = "";
-    currentStatus.apiCacheAge = 0;
-    currentStatus.lastStoppageMillis = 0;
-    currentStatus.lastResumeMillis = 0;
-    currentStatus.stoppageSecondsRemaining = 0;
-    currentStatus.recentPlayCount = 0;
-    upcoming.valid = false;
-  }
-
-  void setTeam(const char* abbrev) {
-    teamAbbrev = String(abbrev);
-    reset();
-  }
-
-  void setBroadcastDelay(uint16_t delaySec) {
-    broadcastDelaySec = delaySec;
-  }
-
-  void reset() {
-    lastWatchedScore = -1;
-    lastOpponentScore = -1;
-    initialSnapshot = true;
-    currentStatus.state = STATE_UNKNOWN;
-    currentStatus.gameId = 0;
-    currentStatus.timeRemaining = "--:--";
-    currentStatus.secondsRemaining = 0;
-    currentStatus.clockRunning = false;
-    currentStatus.inIntermission = false;
+    currentStatus.powerPlayActive = false;
+    currentStatus.situationCode = "";
     currentStatus.lastPlay = "";
     currentStatus.lastPlayMillis = 0;
     currentStatus.lastPlayEpoch = 0;
@@ -146,24 +137,104 @@ public:
     lastClockTick = 0;
     upcoming.valid = false;
     pollIntervalMs = 2000;
+    lastPollTime = 0;
     finalDetectedMillis = 0;
     winCelebrated = false;
+    memset(&pendingEvents, 0, sizeof(pendingEvents));
   }
 
-  const GameStatus& getStatus() const { return currentStatus; }
-  const UpcomingGame& getUpcoming() const { return upcoming; }
+public:
+  NhlClient() : teamAbbrev("TOR"),
+                lastWatchedScore(-1),
+                lastOpponentScore(-1),
+                lastPollTime(0),
+                pollIntervalMs(2000),
+                lastClockTick(0),
+                initialSnapshot(true),
+                broadcastDelaySec(0),
+                finalDetectedMillis(0),
+                winCelebrated(false),
+                paused(false),
+                stateGeneration(0),
+                stateMutex(nullptr),
+                pollTaskHandle(nullptr) {
+    stateMutex = xSemaphoreCreateMutex();
+    resetInternal();
+  }
+
+  void startBackgroundTask() {
+    if (pollTaskHandle != nullptr) return;
+    xTaskCreatePinnedToCore(
+      pollWorkerTask,
+      "nhlPollTask",
+      8192,
+      this,
+      1,
+      &pollTaskHandle,
+      0
+    );
+  }
+
+  void setPaused(bool p) {
+    paused = p;
+  }
+
+  void setTeam(const char* abbrev) {
+    lock();
+    teamAbbrev = String(abbrev);
+    resetInternal();
+    unlock();
+  }
+
+  void setBroadcastDelay(uint16_t delaySec) {
+    lock();
+    broadcastDelaySec = delaySec;
+    unlock();
+  }
+
+  void reset() {
+    lock();
+    resetInternal();
+    unlock();
+  }
+
+  void getStatusCopy(GameStatus &out) {
+    lock();
+    out = currentStatus;
+    unlock();
+  }
+
+  void getUpcomingCopy(UpcomingGame &out) {
+    lock();
+    out = upcoming;
+    unlock();
+  }
+
+  bool takeEvents(NhlEvents &out) {
+    lock();
+    out = pendingEvents;
+    bool any = out.teamGoal || out.opponentGoal || out.powerPlay ||
+               out.gameWin || out.periodStart || out.intermissionChanged;
+    memset(&pendingEvents, 0, sizeof(pendingEvents));
+    unlock();
+    return any;
+  }
 
   // Ticks the game clock down second-by-second when play is active or during intermission
   void tick() {
+    lock();
     if (currentStatus.state != STATE_LIVE) {
+      unlock();
       return;
     }
     if (!currentStatus.clockRunning && !currentStatus.inIntermission) {
+      unlock();
       return;
     }
     unsigned long now = millis();
     if (lastClockTick == 0) {
       lastClockTick = now;
+      unlock();
       return;
     }
     if (now - lastClockTick > 10000) {
@@ -185,36 +256,45 @@ public:
         break;
       }
     }
-  }
-
-  // Returns true if preferred team just scored!
-  bool poll(bool &outOpponentGoal, bool &outGameWin, bool &outPeriodStart) {
-    outOpponentGoal = false;
-    outGameWin = false;
-    outPeriodStart = false;
-
-    unsigned long now = millis();
-    if (now - lastPollTime < pollIntervalMs && lastPollTime != 0) {
-      return false;
-    }
-    lastPollTime = now;
-
-    if (WiFi.status() != WL_CONNECTED) {
-      return false;
-    }
-
-    // Step 1: If game ID is not discovered or game is finished, discover game
-    if (currentStatus.gameId == 0 || (currentStatus.state == STATE_FINAL && finalDetectedMillis == 0) || currentStatus.state == STATE_NO_GAME) {
-      discoverGame();
-      adjustInterval();
-      return false;
-    }
-
-    // Step 2: Poll live boxscore
-    return pollBoxscore(outOpponentGoal, outGameWin, outPeriodStart);
+    unlock();
   }
 
 private:
+  static void pollWorkerTask(void *param) {
+    NhlClient *client = static_cast<NhlClient*>(param);
+    while (true) {
+      client->runPollCycle();
+      vTaskDelay(pdMS_TO_TICKS(250));
+    }
+  }
+
+  void runPollCycle() {
+    if (paused || WiFi.status() != WL_CONNECTED) {
+      return;
+    }
+
+    unsigned long now = millis();
+    lock();
+    bool due = (lastPollTime == 0 || (now - lastPollTime >= pollIntervalMs));
+    if (!due) {
+      unlock();
+      return;
+    }
+    lastPollTime = now;
+    uint32_t genSnapshot = stateGeneration;
+    String teamSnapshot = teamAbbrev;
+    int gameIdSnapshot = currentStatus.gameId;
+    NhlGameState stateSnapshot = currentStatus.state;
+    unsigned long finalDetSnapshot = finalDetectedMillis;
+    unlock();
+
+    if (gameIdSnapshot == 0 || (stateSnapshot == STATE_FINAL && finalDetSnapshot == 0) || stateSnapshot == STATE_NO_GAME) {
+      discoverGame(teamSnapshot, genSnapshot);
+    } else {
+      pollGameCenter(teamSnapshot, gameIdSnapshot, genSnapshot);
+    }
+  }
+
   void adjustInterval() {
     switch (currentStatus.state) {
       case STATE_NO_GAME:
@@ -227,8 +307,6 @@ private:
         pollIntervalMs = 15000;        // 15 sec
         break;
       case STATE_LIVE:
-        // Fast 3-second polling during active play, 15s during intermission
-        // If final conclusion is buffering for TV delay, keep 3s polling until delay expires
         pollIntervalMs = (finalDetectedMillis > 0) ? 3000 : (currentStatus.inIntermission ? 15000 : 3000);
         break;
       case STATE_FINAL:
@@ -240,9 +318,9 @@ private:
     }
   }
 
-  void discoverGame() {
-    Serial.println("[NHL] Checking schedule for team: " + teamAbbrev);
-    String url = "https://api-web.nhle.com/v1/club-schedule/" + teamAbbrev + "/week/now";
+  void discoverGame(const String &teamSnapshot, uint32_t genSnapshot) {
+    Serial.println("[NHL] Checking schedule for team: " + teamSnapshot);
+    String url = "https://api-web.nhle.com/v1/club-schedule/" + teamSnapshot + "/week/now";
 
     WiFiClientSecure client;
     client.setInsecure();
@@ -265,17 +343,24 @@ private:
     if (code != 200) {
       Serial.printf("[NHL] Schedule HTTP error: %d\n", code);
       http.end();
-      pollIntervalMs = 30000;
+      lock();
+      if (stateGeneration == genSnapshot) pollIntervalMs = 30000;
+      unlock();
       return;
     }
 
     String payload = http.getString();
     http.end();
 
-    parseSchedule(payload);
+    lock();
+    if (stateGeneration == genSnapshot) {
+      parseSchedule(payload, teamSnapshot);
+      adjustInterval();
+    }
+    unlock();
   }
 
-  void parseSchedule(const String &payload) {
+  void parseSchedule(const String &payload, const String &team) {
     int gamesPos = payload.indexOf("\"games\":[");
     if (gamesPos < 0) {
       upcoming.valid = false;
@@ -288,13 +373,13 @@ private:
     UpcomingGame bestUpcoming;
     bestUpcoming.valid = false;
 
-    while (searchPos < payload.length()) {
+    while (searchPos < (int)payload.length()) {
       int gameStart = payload.indexOf("{\"id\":", searchPos);
       if (gameStart < 0) break;
-      
+
       int depth = 0;
       int gameEnd = -1;
-      for (int i = gameStart; i < payload.length(); i++) {
+      for (int i = gameStart; i < (int)payload.length(); i++) {
         if (payload[i] == '{') depth++;
         else if (payload[i] == '}') {
           depth--;
@@ -328,14 +413,14 @@ private:
       int netSearch = 0;
       while ((netSearch = gObj.indexOf("\"network\":\"", netSearch)) >= 0) {
         String net = extractString(gObj, "\"network\":\"", netSearch);
-        if (net.length() > 0) {
-          if (bcasts.length() > 0 && bcasts.indexOf(net) < 0) bcasts += ", ";
-          if (bcasts.indexOf(net) < 0) bcasts += net;
+        if (net.length() > 0 && bcasts.indexOf(net) < 0) {
+          if (bcasts.length() > 0) bcasts += ", ";
+          bcasts += net;
         }
         netSearch += 11;
       }
 
-      bool isHome = (hAbbrev == teamAbbrev);
+      bool isHome = (hAbbrev == team);
       String opp = isHome ? aAbbrev : hAbbrev;
       String oppName = isHome ? aName : hName;
 
@@ -346,12 +431,15 @@ private:
       gCandidate.timeUTC = gTime;
       gCandidate.opponent = opp;
       gCandidate.opponentName = oppName;
+      gCandidate.homeAbbrev = hAbbrev;
+      gCandidate.awayAbbrev = aAbbrev;
+      gCandidate.homeName = hName;
+      gCandidate.awayName = aName;
       gCandidate.isHome = isHome;
       gCandidate.venue = venueName;
       gCandidate.broadcasts = bcasts;
       gCandidate.gameState = gState;
 
-      // Active live game?
       if (gState == "LIVE" || gState == "CRIT") {
         upcoming = gCandidate;
         currentStatus.gameId = gId;
@@ -364,12 +452,7 @@ private:
         break;
       }
 
-      // Future/Pregame candidate
-      if (gState == "FUT" || gState == "PRE") {
-        if (!bestUpcoming.valid) {
-          bestUpcoming = gCandidate;
-        }
-      } else if (gState == "FINAL" || gState == "OFF") {
+      if (gState == "FUT" || gState == "PRE" || gState == "FINAL" || gState == "OFF") {
         if (!bestUpcoming.valid) {
           bestUpcoming = gCandidate;
         }
@@ -382,7 +465,7 @@ private:
         currentStatus.gameId = bestUpcoming.gameId;
         if (bestUpcoming.gameState == "PRE") {
           currentStatus.state = STATE_PREGAME;
-          pollIntervalMs = 20000;
+          pollIntervalMs = 15000;
         } else if (bestUpcoming.gameState == "FINAL" || bestUpcoming.gameState == "OFF") {
           currentStatus.state = STATE_FINAL;
           pollIntervalMs = 60000UL * 30;
@@ -391,8 +474,8 @@ private:
           pollIntervalMs = 60000UL * 10;
         }
         Serial.printf("[NHL] Upcoming: %s vs %s on %s at %s (Venue: %s, TV: %s)\n",
-                      bestUpcoming.isHome ? bestUpcoming.opponent.c_str() : teamAbbrev.c_str(),
-                      bestUpcoming.isHome ? teamAbbrev.c_str() : bestUpcoming.opponent.c_str(),
+                      bestUpcoming.isHome ? bestUpcoming.opponent.c_str() : team.c_str(),
+                      bestUpcoming.isHome ? team.c_str() : bestUpcoming.opponent.c_str(),
                       bestUpcoming.date.c_str(), bestUpcoming.timeUTC.c_str(),
                       bestUpcoming.venue.c_str(), bestUpcoming.broadcasts.c_str());
       } else {
@@ -406,7 +489,6 @@ private:
   String formatPlayObject(const String &playObj, int homeId, int awayId) {
     int pNum = extractInt(playObj, "\"number\":", 0);
     if (pNum <= 0) pNum = currentStatus.period;
-    // Prefer timeRemaining so the play timestamp matches the descending arena & TV scoreboard clock
     String trem = extractString(playObj, "\"timeRemaining\":\"", 0);
     if (trem.length() == 0) {
       String tip = extractString(playObj, "\"timeInPeriod\":\"", 0);
@@ -504,10 +586,10 @@ private:
     }
   }
 
-  void checkVictory(bool &outGameWin, int watchedScore, int opponentScore) {
+  void checkVictory(int watchedScore, int opponentScore) {
     if (currentStatus.state == STATE_FINAL && !winCelebrated) {
       if (watchedScore > opponentScore) {
-        outGameWin = true;
+        pendingEvents.gameWin = true;
         winCelebrated = true;
         Serial.printf("[NHL] VICTORY! (%d - %d)\n", watchedScore, opponentScore);
       }
@@ -516,103 +598,60 @@ private:
     }
   }
 
-  bool pollBoxscore(bool &outOpponentGoal, bool &outGameWin, bool &outPeriodStart) {
-    // Query official play-by-play endpoint with cache-buster parameter to bypass Cloudflare edge cache
-    String url = "https://api-web.nhle.com/v1/gamecenter/" + String(currentStatus.gameId) + "/play-by-play?_=" + String(millis());
-
-    WiFiClientSecure client;
-    client.setInsecure();
-    HTTPClient http;
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-    http.begin(client, url);
-    http.setUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)");
-    http.setTimeout(8000);
-
-    const char *headerKeys[] = {"Date", "Age"};
-    http.collectHeaders(headerKeys, 2);
-
-    int code = http.GET();
-    if (code != 200) {
-      Serial.printf("[NHL] play-by-play error %d, falling back to landing\n", code);
-      http.end();
-      return pollLandingFallback(outOpponentGoal, outGameWin, outPeriodStart);
+  // Evaluates 4-digit NHL situationCode ("ABCD": AwayG, AwaySkaters, HomeSkaters, HomeG)
+  void evaluateSituationCode(const String &sitCode) {
+    if (sitCode.length() != 4) return;
+    for (int i = 0; i < 4; i++) {
+      if (!isDigit(sitCode[i])) return;
     }
+    currentStatus.situationCode = sitCode;
 
-    if (http.hasHeader("Date")) {
-      currentStatus.apiServerDate = http.header("Date");
+    int awaySkaters = sitCode[1] - '0';
+    int homeSkaters = sitCode[2] - '0';
+    bool isHome = (currentStatus.homeAbbrev == teamAbbrev);
+    int watchedSkaters = isHome ? homeSkaters : awaySkaters;
+    int oppSkaters = isHome ? awaySkaters : homeSkaters;
+
+    bool nowPP = (currentStatus.state == STATE_LIVE && !currentStatus.inIntermission && watchedSkaters > oppSkaters);
+    if (nowPP && !currentStatus.powerPlayActive && !initialSnapshot) {
+      pendingEvents.powerPlay = true;
+      eventLog.log("[POWER PLAY] %s man advantage (%s)", teamAbbrev.c_str(), sitCode.c_str());
     }
-    if (http.hasHeader("Age")) {
-      currentStatus.apiCacheAge = http.header("Age").toInt();
-    }
-    currentStatus.lastPollEpoch = (unsigned long)time(nullptr);
+    currentStatus.powerPlayActive = nowPP;
+  }
 
-    WiFiClient *stream = http.getStreamPtr();
-    String headBlock = "";
-    headBlock.reserve(3072);
-    String rolling = "";
-    rolling.reserve(4096);
-    uint8_t buf[1024];
-    unsigned long streamStart = millis();
-
-    while (http.connected() && (millis() - streamStart < 6000)) {
-      size_t avail = stream->available();
-      if (avail > 0) {
-        size_t toRead = (avail > sizeof(buf) - 1) ? sizeof(buf) - 1 : avail;
-        int c = stream->readBytes((char*)buf, toRead);
-        if (c > 0) {
-          buf[c] = '\0';
-          if (headBlock.length() < 3000) {
-            headBlock += (char*)buf;
-            if (headBlock.length() > 3000) {
-              headBlock = headBlock.substring(0, 3000);
-            }
-          }
-          rolling += (char*)buf;
-          if (rolling.length() > 4096) {
-            rolling = rolling.substring(rolling.length() - 4096);
-          }
-          if (rolling.indexOf("],\"rosterSpots\":") >= 0) {
-            break;
-          }
-        }
-      } else {
-        delay(2);
-      }
-    }
-    http.end();
-
-    if (headBlock.length() < 200) {
-      Serial.println("[NHL] Incomplete payload from play-by-play stream");
-      return pollLandingFallback(outOpponentGoal, outGameWin, outPeriodStart);
-    }
-
-    // Parse gameState
+  // Shared parser for headBlock (gameState, teams/scores, periodDescriptor, clock)
+  void parseClockAndScore(const String &headBlock, bool emitPeriodEvent, int &outHomeId, int &outAwayId) {
     String stateStr = extractString(headBlock, "\"gameState\":\"", 0);
     updateGameState(stateStr);
 
-    // Parse teams and scores
     String homeBlock = extractObject(headBlock, "\"homeTeam\":", 0);
     String awayBlock = extractObject(headBlock, "\"awayTeam\":", 0);
 
-    currentStatus.homeAbbrev = extractString(homeBlock, "\"abbrev\":\"", 0);
-    currentStatus.awayAbbrev = extractString(awayBlock, "\"abbrev\":\"", 0);
-    currentStatus.homeScore = extractInt(homeBlock, "\"score\":", 0);
-    currentStatus.awayScore = extractInt(awayBlock, "\"score\":", 0);
-    int homeId = extractInt(homeBlock, "\"id\":", 0);
-    int awayId = extractInt(awayBlock, "\"id\":", 0);
+    String hAb = extractString(homeBlock, "\"abbrev\":\"", 0);
+    String aAb = extractString(awayBlock, "\"abbrev\":\"", 0);
+    if (hAb.length() > 0) currentStatus.homeAbbrev = hAb;
+    if (aAb.length() > 0) currentStatus.awayAbbrev = aAb;
+
+    int hSc = extractInt(homeBlock, "\"score\":", 0);
+    int aSc = extractInt(awayBlock, "\"score\":", 0);
+    if (hSc >= 0) currentStatus.homeScore = hSc;
+    if (aSc >= 0) currentStatus.awayScore = aSc;
+
+    outHomeId = extractInt(homeBlock, "\"id\":", 0);
+    outAwayId = extractInt(awayBlock, "\"id\":", 0);
 
     int oldPeriod = currentStatus.period;
     bool wasInterm = currentStatus.inIntermission;
 
-    // Parse Period
     String periodBlock = extractObject(headBlock, "\"periodDescriptor\":", 0);
     if (periodBlock.length() > 0) {
-      currentStatus.period = extractInt(periodBlock, "\"number\":", 0);
+      int pNum = extractInt(periodBlock, "\"number\":", 0);
+      if (pNum > 0) currentStatus.period = pNum;
     }
     if (currentStatus.period <= 0) currentStatus.period = 1;
     bool periodChanged = (currentStatus.period != oldPeriod);
 
-    // Parse Clock
     String clockBlock = extractObject(headBlock, "\"clock\":", 0);
     if (clockBlock.length() > 0) {
       int sec = extractInt(clockBlock, "\"secondsRemaining\":", 0);
@@ -621,48 +660,37 @@ private:
 
       if (sec >= 0) {
         if (periodChanged) {
-          // New period started: snap clock immediately
           currentStatus.secondsRemaining = sec;
           lastClockTick = millis();
-          if (currentStatus.period > 1) {
-            outPeriodStart = true;
+          if (emitPeriodEvent && currentStatus.period > 1) {
+            pendingEvents.periodStart = true;
           }
         } else if (interm) {
           if (!wasInterm || currentStatus.secondsRemaining == 0) {
-            // Transitioned into intermission: snap to intermission timer
             currentStatus.secondsRemaining = sec;
             lastClockTick = millis();
-            if (!wasInterm && currentStatus.period >= 1) {
-              outPeriodStart = true;
+            if (emitPeriodEvent && !wasInterm && currentStatus.period >= 1) {
+              pendingEvents.periodStart = true;
             }
           } else if (sec < currentStatus.secondsRemaining && (currentStatus.secondsRemaining - sec > 3)) {
-            // Strictly monotonic countdown during continuing intermission
             currentStatus.secondsRemaining = sec;
           }
         } else if (running && currentStatus.clockRunning) {
-          // Play running: strictly monotonic descending clock!
-          // NEVER jump backwards into the past (sec >= secondsRemaining)
-          // Stale responses from CDN edge cache are ignored.
-          // Gently align if arena clock differs by > 3s
           if (sec < currentStatus.secondsRemaining && (currentStatus.secondsRemaining - sec > 3)) {
             currentStatus.secondsRemaining = sec;
           }
         } else if (!running && currentStatus.clockRunning) {
-          // Play just stopped (whistle): snap immediately to stoppage seconds
           currentStatus.secondsRemaining = sec;
           currentStatus.stoppageSecondsRemaining = sec;
         } else if (!running && !currentStatus.clockRunning) {
-          // Continuous stoppage: stay firmly locked to stoppage seconds
           currentStatus.secondsRemaining = sec;
           currentStatus.stoppageSecondsRemaining = sec;
         } else {
-          // Play resumed from stoppage (puck drop)
           currentStatus.secondsRemaining = sec;
           lastClockTick = millis();
         }
       }
 
-      // Track referee stoppage & resume transitions
       if (currentStatus.clockRunning && !running) {
         currentStatus.lastStoppageMillis = millis();
         currentStatus.lastResumeMillis = 0;
@@ -682,14 +710,16 @@ private:
 
       currentStatus.clockRunning = running;
       currentStatus.inIntermission = interm;
+      if (wasInterm != interm) {
+        pendingEvents.intermissionChanged = true;
+        pendingEvents.inIntermission = interm;
+      }
 
       if (currentStatus.inIntermission) {
         currentStatus.clockRunning = false;
         if (sec > 0) {
-          int m = sec / 60;
-          int s = sec % 60;
           char buf[16];
-          snprintf(buf, sizeof(buf), "%02d:%02d", m, s);
+          snprintf(buf, sizeof(buf), "%02d:%02d", sec / 60, sec % 60);
           currentStatus.timeRemaining = String(buf);
         } else {
           String tr = extractString(clockBlock, "\"timeRemaining\":\"", 0);
@@ -700,22 +730,149 @@ private:
           }
         }
       } else if (sec >= 0) {
-        int m = currentStatus.secondsRemaining / 60;
-        int s = currentStatus.secondsRemaining % 60;
         char buf[16];
-        snprintf(buf, sizeof(buf), "%02d:%02d", m, s);
+        snprintf(buf, sizeof(buf), "%02d:%02d", currentStatus.secondsRemaining / 60, currentStatus.secondsRemaining % 60);
         currentStatus.timeRemaining = String(buf);
       } else {
         currentStatus.timeRemaining = extractString(clockBlock, "\"timeRemaining\":\"", 0);
       }
     }
+  }
 
-    // Extract Last Play from rolling buffer
-    int rPos = rolling.indexOf("],\"rosterSpots\":");
-    String playsEnd = (rPos >= 0) ? rolling.substring(0, rPos) : rolling;
+  void finalizeScoresAndSignals() {
+    int watchedScore = (currentStatus.homeAbbrev == teamAbbrev) ? currentStatus.homeScore : currentStatus.awayScore;
+    int opponentScore = (currentStatus.homeAbbrev == teamAbbrev) ? currentStatus.awayScore : currentStatus.homeScore;
+
+    adjustInterval();
+
+    if (initialSnapshot) {
+      lastWatchedScore = watchedScore;
+      lastOpponentScore = opponentScore;
+      initialSnapshot = false;
+      Serial.printf("[NHL] Snapshot captured: %s %d - %d | Last play: %s\n",
+                    teamAbbrev.c_str(), watchedScore, opponentScore, currentStatus.lastPlay.c_str());
+      return;
+    }
+
+    if (watchedScore > lastWatchedScore) {
+      Serial.printf("[NHL] GOAL DETECTED FOR %s! (%d -> %d)\n", teamAbbrev.c_str(), lastWatchedScore, watchedScore);
+      pendingEvents.teamGoal = true;
+    } else if (opponentScore > lastOpponentScore) {
+      Serial.printf("[NHL] Opponent goal detected! (%d -> %d)\n", lastOpponentScore, opponentScore);
+      pendingEvents.opponentGoal = true;
+    }
+
+    checkVictory(watchedScore, opponentScore);
+
+    lastWatchedScore = watchedScore;
+    lastOpponentScore = opponentScore;
+  }
+
+  void pollGameCenter(const String &teamSnapshot, int gameIdSnapshot, uint32_t genSnapshot) {
+    String url = "https://api-web.nhle.com/v1/gamecenter/" + String(gameIdSnapshot) + "/play-by-play?_=" + String(millis());
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.begin(client, url);
+    http.setUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)");
+    http.setTimeout(8000);
+
+    const char *headerKeys[] = {"Date", "Age"};
+    http.collectHeaders(headerKeys, 2);
+
+    int code = http.GET();
+    if (code != 200) {
+      Serial.printf("[NHL] play-by-play error %d, falling back to landing\n", code);
+      http.end();
+      pollLandingFallback(teamSnapshot, gameIdSnapshot, genSnapshot);
+      return;
+    }
+
+    String srvDate = http.hasHeader("Date") ? http.header("Date") : "";
+    int srvAge = http.hasHeader("Age") ? http.header("Age").toInt() : 0;
+
+    WiFiClient *stream = http.getStreamPtr();
+    String headBlock = "";
+    headBlock.reserve(3072);
+
+    const size_t ROLLING_CAP = 4096;
+    char rollingBuf[ROLLING_CAP + 1];
+    size_t rollingLen = 0;
+    rollingBuf[0] = '\0';
+
+    uint8_t buf[1024];
+    unsigned long streamStart = millis();
+
+    while (http.connected() && (millis() - streamStart < 6000)) {
+      if (paused) break;
+      size_t avail = stream->available();
+      if (avail > 0) {
+        size_t toRead = (avail > sizeof(buf) - 1) ? sizeof(buf) - 1 : avail;
+        int c = stream->readBytes((char*)buf, toRead);
+        if (c > 0) {
+          buf[c] = '\0';
+          if (headBlock.length() < 3000) {
+            headBlock += (char*)buf;
+            if (headBlock.length() > 3000) {
+              headBlock = headBlock.substring(0, 3000);
+            }
+          }
+
+          if (rollingLen + (size_t)c > ROLLING_CAP) {
+            size_t keep = (c >= (int)ROLLING_CAP) ? 0 : (ROLLING_CAP - (size_t)c);
+            if (keep > 0) {
+              memmove(rollingBuf, rollingBuf + (rollingLen - keep), keep);
+            }
+            size_t copyBytes = (c > (int)ROLLING_CAP) ? ROLLING_CAP : (size_t)c;
+            memcpy(rollingBuf + keep, buf + (c - copyBytes), copyBytes);
+            rollingLen = keep + copyBytes;
+          } else {
+            memcpy(rollingBuf + rollingLen, buf, c);
+            rollingLen += c;
+          }
+          rollingBuf[rollingLen] = '\0';
+
+          if (strstr(rollingBuf, "],\"rosterSpots\":") != nullptr) {
+            break;
+          }
+        }
+      } else {
+        vTaskDelay(pdMS_TO_TICKS(2));
+      }
+    }
+    http.end();
+
+    if (headBlock.length() < 200) {
+      Serial.println("[NHL] Incomplete payload from play-by-play stream");
+      pollLandingFallback(teamSnapshot, gameIdSnapshot, genSnapshot);
+      return;
+    }
+
+    String rollingStr(rollingBuf);
+
+    lock();
+    if (stateGeneration != genSnapshot) {
+      unlock();
+      return;
+    }
+
+    if (srvDate.length() > 0) currentStatus.apiServerDate = srvDate;
+    currentStatus.apiCacheAge = srvAge;
+    currentStatus.lastPollEpoch = (unsigned long)time(nullptr);
+
+    int homeId = 0, awayId = 0;
+    parseClockAndScore(headBlock, true, homeId, awayId);
+
+    int rPos = rollingStr.indexOf("],\"rosterSpots\":");
+    String playsEnd = (rPos >= 0) ? rollingStr.substring(0, rPos) : rollingStr;
     int lastPlayStart = playsEnd.lastIndexOf("{\"eventId\":");
+
+    String sitCode = "";
     if (lastPlayStart >= 0) {
       String playObj = playsEnd.substring(lastPlayStart);
+      sitCode = extractString(playObj, "\"situationCode\":\"", 0);
       String newPlay = formatPlayObject(playObj, homeId, awayId);
       if (newPlay != currentStatus.lastPlay && newPlay.length() > 0) {
         if (currentStatus.recentPlayCount == 0) {
@@ -754,39 +911,16 @@ private:
       currentStatus.lastPlay = "Pre-Game Warmups in Progress";
     }
 
-    int watchedScore = (currentStatus.homeAbbrev == teamAbbrev) ? currentStatus.homeScore : currentStatus.awayScore;
-    int opponentScore = (currentStatus.homeAbbrev == teamAbbrev) ? currentStatus.awayScore : currentStatus.homeScore;
-
-    adjustInterval();
-
-    // If first poll after boot, record snapshot silently
-    if (initialSnapshot) {
-      lastWatchedScore = watchedScore;
-      lastOpponentScore = opponentScore;
-      initialSnapshot = false;
-      Serial.printf("[NHL] Snapshot captured: %s %d - %d | Last play: %s\n",
-                    teamAbbrev.c_str(), watchedScore, opponentScore, currentStatus.lastPlay.c_str());
-      return false;
+    if (sitCode.length() == 0) {
+      sitCode = extractString(headBlock, "\"situationCode\":\"", 0);
     }
-
-    bool watchedGoal = false;
-    if (watchedScore > lastWatchedScore) {
-      Serial.printf("[NHL] GOAL DETECTED FOR %s! (%d -> %d)\n", teamAbbrev.c_str(), lastWatchedScore, watchedScore);
-      watchedGoal = true;
-    } else if (opponentScore > lastOpponentScore) {
-      Serial.printf("[NHL] Opponent goal detected! (%d -> %d)\n", lastOpponentScore, opponentScore);
-      outOpponentGoal = true;
-    }
-
-    checkVictory(outGameWin, watchedScore, opponentScore);
-
-    lastWatchedScore = watchedScore;
-    lastOpponentScore = opponentScore;
-    return watchedGoal;
+    evaluateSituationCode(sitCode);
+    finalizeScoresAndSignals();
+    unlock();
   }
 
-  bool pollLandingFallback(bool &outOpponentGoal, bool &outGameWin, bool &outPeriodStart) {
-    String url = "https://api-web.nhle.com/v1/gamecenter/" + String(currentStatus.gameId) + "/landing?_=" + String(millis());
+  void pollLandingFallback(const String &teamSnapshot, int gameIdSnapshot, uint32_t genSnapshot) {
+    String url = "https://api-web.nhle.com/v1/gamecenter/" + String(gameIdSnapshot) + "/landing?_=" + String(millis());
 
     WiFiClientSecure client;
     client.setInsecure();
@@ -803,171 +937,75 @@ private:
     if (code != 200) {
       Serial.printf("[NHL] Landing HTTP error: %d\n", code);
       http.end();
-      return false;
+      return;
     }
 
-    if (http.hasHeader("Date")) {
-      currentStatus.apiServerDate = http.header("Date");
-    }
-    if (http.hasHeader("Age")) {
-      currentStatus.apiCacheAge = http.header("Age").toInt();
-    }
-    currentStatus.lastPollEpoch = (unsigned long)time(nullptr);
+    String srvDate = http.hasHeader("Date") ? http.header("Date") : "";
+    int srvAge = http.hasHeader("Age") ? http.header("Age").toInt() : 0;
 
-    String payload = http.getString();
+    // Stream only the top 4KB header block instead of buffering the entire landing JSON
+    WiFiClient *stream = http.getStreamPtr();
+    String headBlock = "";
+    headBlock.reserve(4096);
+    uint8_t buf[512];
+    unsigned long streamStart = millis();
+
+    while (http.connected() && headBlock.length() < 4096 && (millis() - streamStart < 5000)) {
+      size_t avail = stream->available();
+      if (avail > 0) {
+        size_t toRead = (avail > sizeof(buf) - 1) ? sizeof(buf) - 1 : avail;
+        int c = stream->readBytes((char*)buf, toRead);
+        if (c > 0) {
+          buf[c] = '\0';
+          headBlock += (char*)buf;
+        }
+      } else {
+        vTaskDelay(pdMS_TO_TICKS(2));
+      }
+    }
     http.end();
 
-    String stateStr = extractString(payload, "\"gameState\":\"", 0);
-    updateGameState(stateStr);
-
-    String homeBlock = extractObject(payload, "\"homeTeam\":", 0);
-    String awayBlock = extractObject(payload, "\"awayTeam\":", 0);
-
-    currentStatus.homeAbbrev = extractString(homeBlock, "\"abbrev\":\"", 0);
-    currentStatus.awayAbbrev = extractString(awayBlock, "\"abbrev\":\"", 0);
-    currentStatus.homeScore = extractInt(homeBlock, "\"score\":", 0);
-    currentStatus.awayScore = extractInt(awayBlock, "\"score\":", 0);
-
-    int oldPeriod = currentStatus.period;
-    bool wasInterm = currentStatus.inIntermission;
-
-    String clockBlock = extractObject(payload, "\"clock\":", 0);
-    String periodBlock = extractObject(payload, "\"periodDescriptor\":", 0);
-    if (periodBlock.length() > 0) {
-      currentStatus.period = extractInt(periodBlock, "\"number\":", 0);
-    }
-    if (currentStatus.period <= 0) currentStatus.period = 1;
-    bool periodChanged = (currentStatus.period != oldPeriod);
-
-    if (clockBlock.length() > 0) {
-      int sec = extractInt(clockBlock, "\"secondsRemaining\":", 0);
-      bool running = (clockBlock.indexOf("\"running\":true") >= 0);
-      bool interm = (clockBlock.indexOf("\"inIntermission\":true") >= 0);
-
-      if (sec >= 0) {
-        if (periodChanged) {
-          // New period started: snap clock immediately
-          currentStatus.secondsRemaining = sec;
-          lastClockTick = millis();
-        } else if (interm) {
-          if (!wasInterm || currentStatus.secondsRemaining == 0) {
-            // Transitioned into intermission: snap to intermission timer
-            currentStatus.secondsRemaining = sec;
-            lastClockTick = millis();
-          } else if (sec < currentStatus.secondsRemaining && (currentStatus.secondsRemaining - sec > 3)) {
-            // Strictly monotonic countdown during continuing intermission
-            currentStatus.secondsRemaining = sec;
-          }
-        } else if (running && currentStatus.clockRunning) {
-          // Play running: strictly monotonic descending clock!
-          // NEVER jump backwards into the past (sec >= secondsRemaining)
-          if (sec < currentStatus.secondsRemaining && (currentStatus.secondsRemaining - sec > 3)) {
-            currentStatus.secondsRemaining = sec;
-          }
-        } else if (!running && currentStatus.clockRunning) {
-          // Play just stopped (whistle): snap immediately to stoppage seconds
-          currentStatus.secondsRemaining = sec;
-          currentStatus.stoppageSecondsRemaining = sec;
-        } else if (!running && !currentStatus.clockRunning) {
-          // Continuous stoppage: stay firmly locked to stoppage seconds
-          currentStatus.secondsRemaining = sec;
-          currentStatus.stoppageSecondsRemaining = sec;
-        } else {
-          // Play resumed from stoppage (puck drop)
-          currentStatus.secondsRemaining = sec;
-          lastClockTick = millis();
-        }
-      }
-
-      if (currentStatus.clockRunning && !running) {
-        currentStatus.lastStoppageMillis = millis();
-        currentStatus.lastResumeMillis = 0;
-        currentStatus.stoppageSecondsRemaining = currentStatus.secondsRemaining;
-        eventLog.log("[WHISTLE] P%d stopped at %02d:%02d", currentStatus.period, currentStatus.secondsRemaining / 60, currentStatus.secondsRemaining % 60);
-      } else if (!currentStatus.clockRunning && running) {
-        unsigned long stopDuration = (currentStatus.lastStoppageMillis > 0) ? ((millis() - currentStatus.lastStoppageMillis) / 1000UL) : 0;
-        unsigned long elapsedPlayMs = 0;
-        if (currentStatus.stoppageSecondsRemaining > sec && currentStatus.stoppageSecondsRemaining <= 1200) {
-          elapsedPlayMs = (unsigned long)(currentStatus.stoppageSecondsRemaining - sec) * 1000UL;
-        }
-        currentStatus.lastResumeMillis = (millis() > elapsedPlayMs) ? (millis() - elapsedPlayMs) : millis();
-        currentStatus.lastStoppageMillis = 0;
-        lastClockTick = millis();
-        eventLog.log("[PUCK DROP] P%d resumed at %02d:%02d (stoppage was %lus)", currentStatus.period, currentStatus.secondsRemaining / 60, currentStatus.secondsRemaining % 60, stopDuration);
-      }
-
-      currentStatus.clockRunning = running;
-      currentStatus.inIntermission = interm;
-
-      if (currentStatus.inIntermission) {
-        currentStatus.clockRunning = false;
-        if (sec > 0) {
-          int m = sec / 60;
-          int s = sec % 60;
-          char buf[16];
-          snprintf(buf, sizeof(buf), "%02d:%02d", m, s);
-          currentStatus.timeRemaining = String(buf);
-        } else {
-          String tr = extractString(clockBlock, "\"timeRemaining\":\"", 0);
-          if (tr.length() > 0 && tr != "00:00" && tr != "0:00") {
-            currentStatus.timeRemaining = tr;
-          } else {
-            currentStatus.timeRemaining = "Intermission";
-          }
-        }
-      } else if (sec >= 0) {
-        int m = currentStatus.secondsRemaining / 60;
-        int s = currentStatus.secondsRemaining % 60;
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%02d:%02d", m, s);
-        currentStatus.timeRemaining = String(buf);
-      } else {
-        currentStatus.timeRemaining = extractString(clockBlock, "\"timeRemaining\":\"", 0);
-      }
-    }
-    if (periodBlock.length() > 0) {
-      currentStatus.period = extractInt(periodBlock, "\"number\":", 0);
-    }
-    if (currentStatus.period <= 0) currentStatus.period = 1;
-
-    adjustInterval();
-
-    int watchedScore = (currentStatus.homeAbbrev == teamAbbrev) ? currentStatus.homeScore : currentStatus.awayScore;
-    int opponentScore = (currentStatus.homeAbbrev == teamAbbrev) ? currentStatus.awayScore : currentStatus.homeScore;
-
-    if (initialSnapshot) {
-      lastWatchedScore = watchedScore;
-      lastOpponentScore = opponentScore;
-      initialSnapshot = false;
-      return false;
+    if (headBlock.length() < 150) {
+      return;
     }
 
-    bool watchedGoal = false;
-    if (watchedScore > lastWatchedScore) {
-      watchedGoal = true;
-    } else if (opponentScore > lastOpponentScore) {
-      outOpponentGoal = true;
+    lock();
+    if (stateGeneration != genSnapshot) {
+      unlock();
+      return;
     }
 
-    checkVictory(outGameWin, watchedScore, opponentScore);
+    if (srvDate.length() > 0) currentStatus.apiServerDate = srvDate;
+    currentStatus.apiCacheAge = srvAge;
+    currentStatus.lastPollEpoch = (unsigned long)time(nullptr);
 
-    lastWatchedScore = watchedScore;
-    lastOpponentScore = opponentScore;
-    return watchedGoal;
+    int homeId = 0, awayId = 0;
+    parseClockAndScore(headBlock, false, homeId, awayId);
+
+    String sitCode = extractString(headBlock, "\"situationCode\":\"", 0);
+    evaluateSituationCode(sitCode);
+    finalizeScoresAndSignals();
+    unlock();
   }
 
   int extractInt(const String &text, const char *marker, int startPos) {
     int pos = text.indexOf(marker, startPos);
     if (pos < 0) return -1;
     pos += strlen(marker);
-    while (pos < text.length() && !isDigit(text[pos]) && text[pos] != '-') pos++;
-    if (pos >= text.length()) return -1;
+    while (pos < (int)text.length() && !isDigit(text[pos]) && text[pos] != '-') pos++;
+    if (pos >= (int)text.length()) return -1;
+    bool neg = false;
+    if (text[pos] == '-') {
+      neg = true;
+      pos++;
+    }
+    if (pos >= (int)text.length() || !isDigit(text[pos])) return -1;
     int val = 0;
-    while (pos < text.length() && isDigit(text[pos])) {
+    while (pos < (int)text.length() && isDigit(text[pos])) {
       val = val * 10 + (text[pos] - '0');
       pos++;
     }
-    return val;
+    return neg ? -val : val;
   }
 
   String extractString(const String &text, const char *marker, int startPos) {
@@ -985,7 +1023,7 @@ private:
     int objStart = text.indexOf("{", pos);
     if (objStart < 0) return "";
     int depth = 0;
-    for (int i = objStart; i < text.length(); i++) {
+    for (int i = objStart; i < (int)text.length(); i++) {
       if (text[i] == '{') depth++;
       else if (text[i] == '}') {
         depth--;

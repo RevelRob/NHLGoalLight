@@ -9,16 +9,17 @@
 #include <SD.h>
 #endif
 
-// 6 volume presets (0 = Mute, 1 = 20%, 2 = 40%, 3 = 60%, 4 = 80%, 5 = 100%)
+// 6 volume presets (0 = Mute, 1 = 15%, 2 = 35%, 3 = 60%, 4 = 85%, 5 = 100%)
 const float VOLUME_FACTORS[6] = {0.0f, 0.15f, 0.35f, 0.60f, 0.85f, 1.0f};
 
 enum SoundTrack {
-  TRACK_NONE         = 0,
-  TRACK_GOAL_HORN    = 1,
-  TRACK_GAME_START   = 2,
-  TRACK_PERIOD_HORN  = 3,
-  TRACK_WIN_FANFARE  = 4,
-  TRACK_TEST_HORN    = 5
+  TRACK_NONE          = 0,
+  TRACK_GOAL_HORN     = 1,
+  TRACK_GAME_START    = 2,
+  TRACK_PERIOD_HORN   = 3,
+  TRACK_WIN_FANFARE   = 4,
+  TRACK_TEST_HORN     = 5,
+  TRACK_OPPONENT_BUZZ = 6
 };
 
 class AudioEngine {
@@ -26,17 +27,53 @@ private:
   I2SClass i2s;
   bool i2sReady;
   bool sdReady;
-  uint8_t volumeIndex;
+  volatile uint8_t volumeIndex;
   volatile bool isPlaying;
   volatile SoundTrack currentTrack;
-  unsigned long trackStartTime;
-  uint32_t trackDurationMs;
+  volatile unsigned long trackStartTime;
+  volatile uint32_t trackDurationMs;
+  volatile bool chirpRequested;
+  volatile bool stopRequested;
+  portMUX_TYPE audioMux = portMUX_INITIALIZER_UNLOCKED;
   TaskHandle_t audioTaskHandle;
 
-  // Background audio worker task on Core 0
+  // Background audio worker task on Core 0 (sole owner of i2s.write calls)
   static void audioWorkerTask(void *param) {
     AudioEngine *engine = static_cast<AudioEngine*>(param);
     engine->runAudioLoop();
+  }
+
+  void writeSilenceCutoff() {
+    if (!i2sReady) return;
+    int16_t zeroBuf[64 * 2] = {0};
+    i2s.write((const uint8_t*)zeroBuf, sizeof(zeroBuf));
+  }
+
+  // Synthesizes a 60 ms ascending 1200->2400 Hz feedback chirp inside Core 0's worker buffer
+  void renderChirpOnWorker(int16_t *buffer, size_t chunkSamples, float sampleRate, float twoPi) {
+    const size_t CHIRP_SAMPLES = 1320; // ~60ms at 22050 Hz
+    float phase = 0.0f;
+    float vol = VOLUME_FACTORS[volumeIndex];
+    if (!i2sReady || vol <= 0.0f) return;
+
+    size_t pos = 0;
+    while (pos < CHIRP_SAMPLES) {
+      size_t n = CHIRP_SAMPLES - pos;
+      if (n > chunkSamples) n = chunkSamples;
+      for (size_t i = 0; i < n; i++) {
+        float progress = (float)(pos + i) / (float)CHIRP_SAMPLES;
+        float freq = 1200.0f + (progress * 1200.0f);
+        float env = sinf(progress * 3.14159265f);
+        int16_t s = (int16_t)(sinf(phase) * env * vol * 22000.0f);
+        buffer[i * 2]     = s;
+        buffer[i * 2 + 1] = s;
+        phase += (twoPi * freq) / sampleRate;
+        if (phase >= twoPi) phase -= twoPi;
+      }
+      i2s.write((const uint8_t*)buffer, n * 2 * sizeof(int16_t));
+      pos += n;
+    }
+    writeSilenceCutoff();
   }
 
   void runAudioLoop() {
@@ -49,38 +86,73 @@ private:
     const float twoPi = 6.283185307f;
 
     while (true) {
-      if (!isPlaying || currentTrack == TRACK_NONE || volumeIndex == 0) {
+      bool doStop = false;
+      bool doChirp = false;
+      bool active = false;
+      SoundTrack track = TRACK_NONE;
+      unsigned long startMs = 0;
+      uint32_t durMs = 0;
+      uint8_t volIdx = 0;
+
+      portENTER_CRITICAL(&audioMux);
+      doStop = stopRequested;
+      if (doStop) {
+        stopRequested = false;
+        isPlaying = false;
+        currentTrack = TRACK_NONE;
+      }
+      doChirp = chirpRequested;
+      if (doChirp) {
+        chirpRequested = false;
+      }
+      active = isPlaying;
+      track = currentTrack;
+      startMs = trackStartTime;
+      durMs = trackDurationMs;
+      volIdx = volumeIndex;
+      portEXIT_CRITICAL(&audioMux);
+
+      if (doStop) {
+        phase1 = phase2 = phase3 = 0.0f;
+        writeSilenceCutoff();
+      }
+
+      if (doChirp && !active && volIdx > 0) {
+        renderChirpOnWorker(buffer, CHUNK_SAMPLES, sampleRate, twoPi);
+      }
+
+      if (!active || track == TRACK_NONE || volIdx == 0) {
         vTaskDelay(pdMS_TO_TICKS(15));
         continue;
       }
 
-      unsigned long elapsed = millis() - trackStartTime;
-      if (trackDurationMs > 0 && elapsed >= trackDurationMs) {
-        stop();
+      unsigned long elapsed = millis() - startMs;
+      if (durMs > 0 && elapsed >= durMs) {
+        portENTER_CRITICAL(&audioMux);
+        isPlaying = false;
+        currentTrack = TRACK_NONE;
+        portEXIT_CRITICAL(&audioMux);
+        phase1 = phase2 = phase3 = 0.0f;
+        writeSilenceCutoff();
         vTaskDelay(pdMS_TO_TICKS(10));
         continue;
       }
 
-      float vol = VOLUME_FACTORS[volumeIndex];
-      SoundTrack track = currentTrack;
+      float vol = VOLUME_FACTORS[volIdx];
 
-      // Generate audio chunk based on track
       for (size_t i = 0; i < CHUNK_SAMPLES; i++) {
         int16_t sample = 0;
 
         if (track == TRACK_GOAL_HORN || track == TRACK_TEST_HORN) {
-          // Authentic NHL Stadium Air Horn: Harmonics 285Hz (dominant) + 356Hz + 440Hz with stadium resonance
+          // Authentic NHL Stadium Air Horn: 285Hz + 356Hz + 440Hz harmonics
           float s1 = sinf(phase1);
           float s2 = sinf(phase2);
           float s3 = sinf(phase3);
-
-          // Add subtle acoustic overtones & saturation
           float mixed = (s1 * 0.50f) + (s2 * 0.32f) + (s3 * 0.18f);
           if (mixed > 0.85f) mixed = 0.85f + (mixed - 0.85f) * 0.3f;
           else if (mixed < -0.85f) mixed = -0.85f + (mixed + 0.85f) * 0.3f;
 
           sample = (int16_t)(mixed * vol * 24000.0f);
-
           phase1 += (twoPi * 285.0f) / sampleRate;
           phase2 += (twoPi * 356.0f) / sampleRate;
           phase3 += (twoPi * 440.0f) / sampleRate;
@@ -89,7 +161,7 @@ private:
           if (phase3 >= twoPi) phase3 -= twoPi;
 
         } else if (track == TRACK_PERIOD_HORN) {
-          // Classic Arena Buzzer: Harsh 120Hz + 240Hz + 360Hz buzz
+          // Classic Arena Buzzer: Harsh 120Hz + 360Hz buzz
           float s1 = (sinf(phase1) > 0 ? 0.7f : -0.7f);
           float s2 = (sinf(phase2) > 0 ? 0.4f : -0.4f);
           float mixed = (s1 * 0.65f) + (s2 * 0.35f);
@@ -100,25 +172,37 @@ private:
           if (phase1 >= twoPi) phase1 -= twoPi;
           if (phase2 >= twoPi) phase2 -= twoPi;
 
+        } else if (track == TRACK_OPPONENT_BUZZ) {
+          // Subdued two-step descending warning tone (195Hz -> 145Hz)
+          float freq = (elapsed < 650) ? 195.0f : 145.0f;
+          float env = (elapsed > 1100 && durMs > 1100) ? max(0.0f, 1.0f - ((float)(elapsed - 1100) / 400.0f)) : 1.0f;
+          float mixed = (sinf(phase1) * 0.75f) + (sinf(phase2) * 0.25f);
+          sample = (int16_t)(mixed * env * vol * 16500.0f);
+
+          phase1 += (twoPi * freq) / sampleRate;
+          phase2 += (twoPi * freq * 0.5f) / sampleRate;
+          if (phase1 >= twoPi) phase1 -= twoPi;
+          if (phase2 >= twoPi) phase2 -= twoPi;
+
         } else if (track == TRACK_GAME_START || track == TRACK_WIN_FANFARE) {
-          // Uplifting Arena Charge Fanfare: Dynamic arpeggiated melodic notes
+          // Uplifting Arena Charge Fanfare: Arpeggiated melodic notes
           unsigned long tSec = elapsed / 280;
           float freq = 392.0f; // G4
           switch (tSec % 6) {
-            case 0: freq = 392.0f; break; // G4
-            case 1: freq = 523.25f; break; // C5
-            case 2: freq = 659.25f; break; // E5
-            case 3: freq = 783.99f; break; // G5
-            case 4: freq = 659.25f; break; // E5
-            case 5: freq = 783.99f; break; // G5
+            case 0: freq = 392.0f; break;   // G4
+            case 1: freq = 523.25f; break;  // C5
+            case 2: freq = 659.25f; break;  // E5
+            case 3: freq = 783.99f; break;  // G5
+            case 4: freq = 659.25f; break;  // E5
+            case 5: freq = 783.99f; break;  // G5
           }
           sample = (int16_t)(sinf(phase1) * vol * 20000.0f);
           phase1 += (twoPi * freq) / sampleRate;
           if (phase1 >= twoPi) phase1 -= twoPi;
         }
 
-        buffer[i * 2]     = sample; // Left Channel
-        buffer[i * 2 + 1] = sample; // Right Channel
+        buffer[i * 2]     = sample;
+        buffer[i * 2 + 1] = sample;
       }
 
       if (i2sReady) {
@@ -136,6 +220,8 @@ public:
                   currentTrack(TRACK_NONE),
                   trackStartTime(0),
                   trackDurationMs(0),
+                  chirpRequested(false),
+                  stopRequested(false),
                   audioTaskHandle(nullptr) {}
 
   void begin() {
@@ -151,7 +237,6 @@ public:
     }
 
 #if ENABLE_MICROSD_MODULE
-    // Check optional MicroSD module
     SPI.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
     if (SD.begin(PIN_SD_CS)) {
       sdReady = true;
@@ -165,13 +250,13 @@ public:
     Serial.println("[Audio] Real-time MAX98357A I2S harmonic audio synthesizer active.");
 #endif
 
-    // Start background FreeRTOS audio worker task on Core 0
+    // Start background FreeRTOS audio worker task on Core 0 at priority 2
     xTaskCreatePinnedToCore(
       audioWorkerTask,
       "audioWorker",
       4096,
       this,
-      1,
+      2,
       &audioTaskHandle,
       0
     );
@@ -182,8 +267,10 @@ public:
 
   void setVolumeIndex(uint8_t idx) {
     if (idx > 5) idx = 3;
+    portENTER_CRITICAL(&audioMux);
     volumeIndex = idx;
-    Serial.printf("[Audio] Volume set to level %d (%d%%)\n", volumeIndex, (int)(VOLUME_FACTORS[volumeIndex] * 100.0f));
+    portEXIT_CRITICAL(&audioMux);
+    Serial.printf("[Audio] Volume set to level %d (%d%%)\n", idx, (int)(VOLUME_FACTORS[idx] * 100.0f));
   }
 
   uint8_t getVolumeIndex() const { return volumeIndex; }
@@ -195,52 +282,35 @@ public:
       if (track == TRACK_GOAL_HORN) durationMs = 12000;
       else if (track == TRACK_TEST_HORN) durationMs = 3500;
       else if (track == TRACK_PERIOD_HORN) durationMs = 3000;
+      else if (track == TRACK_OPPONENT_BUZZ) durationMs = 1500;
       else if (track == TRACK_WIN_FANFARE) durationMs = 15000;
       else durationMs = 4000;
     }
 
+    portENTER_CRITICAL(&audioMux);
     currentTrack = track;
     trackDurationMs = durationMs;
     trackStartTime = millis();
     isPlaying = true;
+    stopRequested = false;
+    portEXIT_CRITICAL(&audioMux);
     Serial.printf("[Audio] Playing track %d for %u ms via MAX98357A\n", (int)track, (unsigned int)durationMs);
   }
 
-  // Instant acoustic chirp for live volume slider feedback (macOS / Windows style cue)
+  // Thread-safe request for Core 0 audio worker to emit feedback chirp
   void playChirp() {
     if (!i2sReady || volumeIndex == 0) return;
-
-    // Generate short, high-fidelity ascending 60ms chirp (1200 Hz to 2400 Hz)
-    const size_t CHIRP_SAMPLES = 1320; // ~60ms at 22050 Hz
-    int16_t chirpBuf[CHIRP_SAMPLES * 2];
-    float phase = 0.0f;
-    float vol = VOLUME_FACTORS[volumeIndex];
-    const float twoPi = 6.283185307f;
-
-    for (size_t i = 0; i < CHIRP_SAMPLES; i++) {
-      float progress = (float)i / CHIRP_SAMPLES;
-      float freq = 1200.0f + (progress * 1200.0f);
-      // Bell envelope
-      float env = sinf(progress * 3.14159f);
-      int16_t s = (int16_t)(sinf(phase) * env * vol * 22000.0f);
-      chirpBuf[i * 2]     = s;
-      chirpBuf[i * 2 + 1] = s;
-
-      phase += (twoPi * freq) / 22050.0f;
-      if (phase >= twoPi) phase -= twoPi;
-    }
-
-    i2s.write((const uint8_t*)chirpBuf, sizeof(chirpBuf));
+    portENTER_CRITICAL(&audioMux);
+    chirpRequested = true;
+    portEXIT_CRITICAL(&audioMux);
   }
 
+  // Thread-safe stop request processed cleanly by Core 0 audio worker
   void stop() {
+    portENTER_CRITICAL(&audioMux);
+    stopRequested = true;
     isPlaying = false;
     currentTrack = TRACK_NONE;
-
-    // Send brief silence frame to ensure clean DMA cutoff
-    if (i2sReady) {
-      int16_t zeroBuf[64 * 2] = {0};
-      i2s.write((const uint8_t*)zeroBuf, sizeof(zeroBuf));
-    }
+    portEXIT_CRITICAL(&audioMux);
   }
 };

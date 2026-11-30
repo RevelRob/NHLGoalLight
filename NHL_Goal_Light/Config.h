@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.24-beta"
+#define FIRMWARE_VERSION     "1.1.0.25-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -9,9 +9,9 @@
 // =====================================================
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV)
-  // ESP32-S3 Super Mini Default Pinout
+  // ESP32-S3 Super Mini Default Pinout (Matches V3 Carrier PCB Rev 4.10)
   #define PIN_STATUS_LED   8   // Built-in blue LED on Super Mini (active LOW)
-  #define PIN_NEOPIXEL     4   // GPIO 4 -> NeoPixel DIN (via 330 ohm resistor)
+  #define PIN_NEOPIXEL     4   // GPIO 4 -> NeoPixel DIN (via 330 ohm resistor R1)
   #define PIN_BUTTON       9   // GPIO 9 -> Tactile Switch to GND (INPUT_PULLUP)
 
   // MAX98357A I2S Class-D DAC Pins (No external controller needed!)
@@ -57,12 +57,21 @@
 #endif
 
 // =====================================================
-// HARDWARE DEFAULTS
+// HARDWARE DEFAULTS & LED GEOMETRY ENUM
 // =====================================================
 #define NUM_LEDS_DEFAULT     16     // 16 or 24 LED NeoPixel ring
+#define MAX_TOTAL_LEDS       300
 #define DEFAULT_BRIGHTNESS   180    // 0-255 scale
 #define DEFAULT_VOLUME_IDX   3      // 0-5 volume preset
 #define DEFAULT_HORN_SEC     12     // Goal celebration duration
+
+enum LedLayoutType : uint8_t {
+  LED_LAYOUT_RING         = 0, // Ring Only (16/24 NeoPixel Ring)
+  LED_LAYOUT_STRIPS4      = 1, // 4 Parallel Vertical Strips
+  LED_LAYOUT_SPIRAL       = 2, // Center Rod Upward Spiral (Part 11)
+  LED_LAYOUT_RING_STRIPS4 = 3, // Ring + 4 Parallel Strips
+  LED_LAYOUT_RING_SPIRAL  = 4  // Ring + Center Rod Spiral
+};
 
 // =====================================================
 // NETWORK DEFAULTS
@@ -86,58 +95,122 @@ struct SystemConfig {
   bool hw_speaker_enabled;   // MAX98357A I2S audio DAC attached
   bool hw_display_enabled;   // GC9A01 circular LCD attached (Phase 3)
 
-  // LED Geometry & Setup (Hardware Tab Focus)
-  uint16_t num_leds;         // Total pixel count (4 to 300)
-  uint8_t led_layout;        // 0=Single Ring, 1=Spiral Strip, 2=Parallel Columns, 3=Linear Strip
-  bool led_reverse;          // Reverse rotation direction
-  uint8_t idle_effect;       // 0=Dark / Off, 1=Team Colour Breathe, 2=Solid Team Colour, 3=Candle Flicker, 4=Orbit Sweep
+  // LED Geometry & Orientation (Lights Tab)
+  uint16_t num_leds;           // Derived total pixel count (4 to 300)
+  uint8_t led_layout;          // LedLayoutType (0..4)
+  uint16_t ring_leds;          // Pixels in base ring (4..120)
+  uint16_t strip_leds;         // Pixels per vertical strip in 4-strip modes (2..60)
+  uint16_t spiral_leds;        // Total pixels wrapped around center rod spiral (4..240)
+  uint8_t spiral_turns;        // Number of full upward wraps around rod (1..12)
+  bool led_ring_first;         // Combined modes: true=Ring wired first, false=Tower wired first
+  uint16_t led_ring_offset;    // Ring pixel index facing Front / 12 o'clock (0..ring_leds-1)
+  bool led_reverse;            // Reverse ring CW/CCW direction
+  uint8_t led_strip_offset;    // Which strip / quadrant (0..3) faces Front
+  bool led_strip_reverse;      // Reverse 4-strip / spiral CW/CCW direction
+  bool led_strip_serpentine;   // 4 strips: true=alternating Up/Down zig-zag, false=all Bottom-to-Top
+  bool led_vertical_flip;      // Flip Bottom <-> Top for 4 strips or spiral
+  uint8_t idle_effect;         // 0=Dark / Off, 1=Team Colour Breathe, 2=Solid Team Colour, 3=Candle Flicker, 4=Orbit Sweep
 
   // Master Levels & Celebration
-  uint8_t brightness;        // 0-255 scale
-  uint8_t volume_index;      // 0-5 scale
-  uint8_t celebration_sec;   // 5-30 seconds
-  uint8_t effect_style;      // 0=Rotating Halogen Beacon, 1=Arena Strobe, 2=Team Colour Breathe, 3=Dual Siren Flasher, 4=Heartbeat Pulse
-  bool goal_classic_red;     // false=Team Colours, true=Classic Goal Light Red
+  uint8_t brightness;          // 0-255 scale
+  uint8_t volume_index;        // 0-5 scale
+  uint8_t celebration_sec;     // 5-30 seconds
+  uint8_t effect_style;        // 0=Rotating Halogen Beacon, 1=Arena Strobe, 2=Team Colour Breathe, 3=Dual Siren Flasher, 4=Heartbeat Pulse
+  bool goal_classic_red;       // false=Team Colours, true=Classic Goal Light Red
 
   // Event Action Flags & Options (Events Tab)
-  bool alert_opponent_goal;     // Alert on opponent goals
-  bool alert_opponent_sound;    // Sound tone on opponent goal
-  uint8_t alert_opponent_color; // 0=Subdued Amber, 1=Red Warning
+  bool alert_opponent_goal;       // Alert on opponent goals
+  bool alert_opponent_sound;      // Sound tone on opponent goal
+  uint8_t alert_opponent_color;   // 0=Subdued Amber, 1=Red Warning
 
-  bool alert_power_play;        // Alert on power play
-  bool alert_power_play_sound;  // Sound fanfare on power play
+  bool alert_power_play;          // Alert on power play
+  bool alert_power_play_sound;    // Sound fanfare on power play
   uint8_t alert_power_play_color; // 0=Vibrant Gold, 1=Team Colours
 
-  bool alert_period_buzzer;     // Buzzer on period end/start
+  bool alert_period_buzzer;       // Buzzer on period end/start
   bool alert_period_buzzer_sound; // Sound arena horn buzzer
   uint8_t alert_period_buzzer_color; // 0=Classic Red, 1=Team Colours
 
-  bool alert_intermission;      // Intermission lighting mode
+  bool alert_intermission;        // Intermission lighting mode
   uint8_t alert_intermission_style; // 0=Calm Breathe, 1=Dim Solid, 2=Dark Off
 
-  bool alert_game_win;          // Extended victory celebration
-  bool alert_game_win_sound;    // Victory fanfare horn
-  uint8_t alert_game_win_effect;// 0=Rainbow Wheel, 1=Rotating Beacon, 2=Arena Strobe
+  bool alert_game_win;            // Extended victory celebration
+  bool alert_game_win_sound;      // Victory fanfare horn
+  uint8_t alert_game_win_effect;  // 0=Rainbow Wheel, 1=Rotating Beacon, 2=Arena Strobe
 
   // Broadcast Synchronisation
-  uint16_t broadcast_delay_sec; // TV broadcast delay buffer (0 to 120 seconds)
+  uint16_t broadcast_delay_sec;   // TV broadcast delay buffer (0 to 120 seconds)
 };
+
+// Compute clamped total pixel count from layout + component pixel counts
+inline uint16_t calcTotalLeds(const SystemConfig &cfg) {
+  uint32_t total = 0;
+  switch (cfg.led_layout) {
+    case LED_LAYOUT_RING:
+      total = cfg.ring_leds;
+      break;
+    case LED_LAYOUT_STRIPS4:
+      total = (uint32_t)cfg.strip_leds * 4UL;
+      break;
+    case LED_LAYOUT_SPIRAL:
+      total = cfg.spiral_leds;
+      break;
+    case LED_LAYOUT_RING_STRIPS4:
+      total = (uint32_t)cfg.ring_leds + ((uint32_t)cfg.strip_leds * 4UL);
+      break;
+    case LED_LAYOUT_RING_SPIRAL:
+      total = (uint32_t)cfg.ring_leds + (uint32_t)cfg.spiral_leds;
+      break;
+    default:
+      total = cfg.ring_leds;
+      break;
+  }
+  if (total < 4) total = 4;
+  if (total > MAX_TOTAL_LEDS) total = MAX_TOTAL_LEDS;
+  return (uint16_t)total;
+}
+
+inline void clampGeometryConfig(SystemConfig &cfg) {
+  if (cfg.led_layout > LED_LAYOUT_RING_SPIRAL) cfg.led_layout = LED_LAYOUT_RING;
+  if (cfg.ring_leds < 4) cfg.ring_leds = 4;
+  if (cfg.ring_leds > 120) cfg.ring_leds = 120;
+  if (cfg.strip_leds < 2) cfg.strip_leds = 2;
+  if (cfg.strip_leds > 60) cfg.strip_leds = 60;
+  if (cfg.spiral_leds < 4) cfg.spiral_leds = 4;
+  if (cfg.spiral_leds > 240) cfg.spiral_leds = 240;
+  if (cfg.spiral_turns < 1) cfg.spiral_turns = 1;
+  if (cfg.spiral_turns > 12) cfg.spiral_turns = 12;
+  if (cfg.led_ring_offset >= cfg.ring_leds) cfg.led_ring_offset %= cfg.ring_leds;
+  cfg.led_strip_offset &= 0x03;
+  if (cfg.idle_effect > 4) cfg.idle_effect = 1;
+  cfg.num_leds = calcTotalLeds(cfg);
+}
 
 inline void initDefaultConfig(SystemConfig &cfg) {
   memset(&cfg, 0, sizeof(SystemConfig));
-  strncpy(cfg.device_name, "NHL Goal Light", sizeof(cfg.device_name));
-  strncpy(cfg.wifi_ssid, "", sizeof(cfg.wifi_ssid));
-  strncpy(cfg.wifi_pass, "", sizeof(cfg.wifi_pass));
-  strncpy(cfg.ap_password, "", sizeof(cfg.ap_password));
-  strncpy(cfg.primary_team, "TOR", sizeof(cfg.primary_team));
+  strncpy(cfg.device_name, "NHL Goal Light", sizeof(cfg.device_name) - 1);
+  strncpy(cfg.wifi_ssid, "", sizeof(cfg.wifi_ssid) - 1);
+  strncpy(cfg.wifi_pass, "", sizeof(cfg.wifi_pass) - 1);
+  strncpy(cfg.ap_password, "", sizeof(cfg.ap_password) - 1);
+  strncpy(cfg.primary_team, "TOR", sizeof(cfg.primary_team) - 1);
 
   cfg.hw_lights_enabled = true;
   cfg.hw_speaker_enabled = true;
   cfg.hw_display_enabled = false;
 
-  cfg.num_leds = NUM_LEDS_DEFAULT;
-  cfg.led_layout = 0; // Single Ring
+  cfg.led_layout = LED_LAYOUT_RING;
+  cfg.ring_leds = NUM_LEDS_DEFAULT;
+  cfg.strip_leds = 8;
+  cfg.spiral_leds = 30;
+  cfg.spiral_turns = 4;
+  cfg.led_ring_first = true;
+  cfg.led_ring_offset = 0;
   cfg.led_reverse = false;
+  cfg.led_strip_offset = 0;
+  cfg.led_strip_reverse = false;
+  cfg.led_strip_serpentine = true;
+  cfg.led_vertical_flip = false;
+  cfg.num_leds = calcTotalLeds(cfg);
   cfg.idle_effect = 1; // Team Colour Breathe
 
   cfg.brightness = DEFAULT_BRIGHTNESS;
@@ -167,4 +240,3 @@ inline void initDefaultConfig(SystemConfig &cfg) {
 
   cfg.broadcast_delay_sec = 0;
 }
-

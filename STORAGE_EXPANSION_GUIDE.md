@@ -1,117 +1,107 @@
-# Storage Expansion Guide: MicroSD & High-Capacity Flash
+# Storage Expansion Guide: Mini MicroSD & High-Capacity Flash
 
-This guide explores the best ways to expand storage on **Rob's NHL Goal Light** to support all 32 NHL team horns, goal songs, sirens, victory fanfares, and full-color round display graphics without memory limitations.
+This guide covers storage expansion on **Revel NHL Goal Light V3** for custom team goal horns, sirens, victory fanfares, and future round display graphics.
 
 ---
 
 ## 1. Storage Comparison Overview
 
-| Method | Usable Capacity | Remote Wi-Fi Downloads? | Extra Hardware Needed | Cost | Recommended For |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **MicroSD Card Module (SPI)** *(Best Overall)* | **4 GB – 32 GB** (Virtually unlimited) | **Yes** (ESP32 writes directly to SD over Wi-Fi) | MicroSD SPI module + MicroSD card | **~$0.50** (module) + card | All 32 teams, multiple horns per team, full arena songs, graphics |
-| **ESP32-S3 16MB Flash (LittleFS)** | **10 MB – 12 MB** | **Yes** (OTA downloads to flash) | None (if board has 16MB flash) | $0 | ~60–80 short horn clips (150KB each) |
-| **DFPlayer Pro Onboard Flash** | **128 MB** | **No** (Must plug USB-C to PC to load files) | DFPlayer Pro board | ~$12.00 | Preloading files once from a PC |
-| **Live Wi-Fi HTTP Streaming** | Infinite (Streams directly from web) | Plays live from web | None (requires fast Wi-Fi) | $0 | Real-time web audio |
+| Method | Usable Capacity | Remote Wi-Fi Downloads? | Extra Hardware Needed | Status in `v1.1.0.24-beta` |
+| :--- | :--- | :--- | :--- | :--- |
+| **Built-In I2S Harmonic Synth** *(Default)* | 0 bytes external | N/A (Synthesized real-time) | None (`MAX98357A` only) | **Active** (`ENABLE_MICROSD_MODULE 0`) |
+| **Mini MicroSD SPI Module (`U3`)** *(V3 PCB)* | **4 GB – 32 GB** (`FAT32`) | **Planned** (ESP32 writes to SD over Wi-Fi) | `1×6` **3.3V-direct** Mini MicroSD module + card | **Hardware wired & `SD.begin()` supported**; MP3/WAV decoder planned |
+| **ESP32-S3 16MB Flash (`LittleFS`)** | **10 MB – 12 MB** | **Planned** | 16MB Flash ESP32-S3 variant | Planned (standard SuperMini `S3FH4R2` is 4MB Flash) |
 
 ---
 
-## 2. Option 1: MicroSD Card Module (Recommended for Unlimited Storage)
+## 2. V3 Mini MicroSD Module (`U3` on Carrier PCB `Rev 4.10`)
 
-Adding a miniature SPI MicroSD card module gives you **gigabytes of storage**, allowing you to hold every NHL team horn, alternate goal songs, player soundbites, and hundreds of 240×240 display graphics.
+The V3 Carrier PCB `Rev 4.10` includes a dedicated `1×6` female socket (`U3`) at `Y = -2.0 mm` positioned right behind the pedestal's hidden `40.0 mm` rear service window (with `+7.5 mm` inserted microSD card clearance).
 
-### How Remote Downloading Works with MicroSD:
-Unlike basic MP3 boards where you must pull the SD card out and put it into a computer, the **ESP32-S3 has full native read/write access to the SD card**:
-1. When you select a team or click "Update Assets" in the web portal, the ESP32 downloads the MP3 or graphic from GitHub.
-2. The ESP32 writes the stream directly to the SD card:
-   ```cpp
-   File file = SD.open("/teams/NYR/goal_horn.mp3", FILE_WRITE);
-   file.write(httpStreamBuffer, bytesRead);
-   file.close();
-   ```
-3. Audio plays directly from `/sd/` through the **MAX98357A I2S amplifier**.
+### Hardware Requirements
+- **Module Type**: Compact **`1×6` 3.3V-direct Mini MicroSD SPI breakout** (`~17.7 × 17.6 mm`) **without** an onboard `AMS1117` 5V-to-3.3V regulator.
+- **Exact `U3` Pin Order** (looking top-down `+Z`, L→R with card slot facing Rear `-Y`):
+  1. `GND` (`GND`)
+  2. `MISO` (`GPIO 13`)
+  3. `CLK` (`GPIO 12`)
+  4. `MOSI` (`GPIO 11`)
+  5. `CS` (`GPIO 10`)
+  6. `3V3` (`+3V3` Square Pad)
+- **Card Format**: Any MicroSD or MicroSDHC card (`≤ 32 GB`) formatted as **FAT32**.
 
-### MicroSD Hardware on AliExpress:
-* **MicroSD TF Card Module (SPI)**: Measures only ~15 mm × 15 mm. Search: `"Micro SD card SPI module mini"`.
-* **Cost**: **~$0.40 – $0.60**.
-* **Card Format**: Any standard MicroSD or MicroSDHC card (4GB, 8GB, 16GB, or 32GB) formatted as **FAT32**.
+> [!CAUTION]
+> Confirm your Mini MicroSD breakout has **no onboard `AMS1117` regulator** and accepts direct `3.3V` logic/power before plugging into `U3`.
+
+### Current Firmware Behavior (`AudioEngine.h` & `Config.h`)
+- In [Config.h](NHL_Goal_Light/Config.h) line 23, `#define ENABLE_MICROSD_MODULE 0` is the default so the firmware uses the lean real-time I2S synthesizer (saving ~75 KB flash).
+- Setting `#define ENABLE_MICROSD_MODULE 1` initializes the SPI bus (`GPIO 12/13/11/10`) and calls `SD.begin(PIN_SD_CS)` in [AudioEngine.h](NHL_Goal_Light/AudioEngine.h). Audio playback currently still uses the built-in I2S harmonic synthesizer until the planned SD MP3/WAV streaming decoder is added.
 
 ---
 
-## 3. Pin Sharing & Bus Allocation on ESP32-S3 Super Mini
+## 3. Shared SPI Bus & Complete Pin Budget (`ESP32-S3 SuperMini` `Rev 4.10`)
 
-You do **not** run out of pins when adding a MicroSD card because it shares the high-speed **SPI bus** with the future GC9A01 round display!
+The **Mini MicroSD (`U3`)** and the **GC9A01 Round LCD (`J_LCD`)** share the hardware SPI bus (`SCK` + `MOSI`) with separate Chip Select (`CS`) pins:
 
 ```mermaid
 flowchart LR
-    subgraph ESP32 ["ESP32-S3 Super Mini"]
-        SCK["GPIO 12 (SPI Clock)"]
-        MOSI["GPIO 11 (SPI Data Out)"]
-        MISO["GPIO 13 (SPI Data In)"]
-        CS_SD["GPIO 5 (SD Chip Select)"]
-        CS_LCD["GPIO 10 (LCD Chip Select)"]
+    subgraph ESP32 ["ESP32-S3 SuperMini (U1)"]
+        SCK["GPIO 12 (SPI SCK)"]
+        MOSI["GPIO 11 (SPI MOSI)"]
+        MISO["GPIO 13 (SPI MISO)"]
+        CS_SD["GPIO 10 (SD CS)"]
+        CS_LCD["GPIO 7 (LCD CS)"]
     end
 
-    subgraph Peripherals ["SPI Peripherals"]
-        SD["MicroSD SPI Breakout"]
-        LCD["GC9A01 Round Display"]
+    subgraph Peripherals ["Shared SPI Peripherals (PCB Rev 4.10)"]
+        SD["U3: Mini MicroSD (3.3V)"]
+        LCD["J_LCD: GC9A01 Round LCD (3.3V)"]
     end
 
     SCK ===>|Shared Clock| SD
     SCK ===>|Shared Clock| LCD
-    MOSI ===>|Shared Data| SD
-    MOSI ===>|Shared Data| LCD
+    MOSI ===>|Shared Data Out| SD
+    MOSI ===>|Shared Data Out| LCD
     MISO <===|Data from Card| SD
     CS_SD --->|Enable SD| SD
     CS_LCD --->|Enable LCD| LCD
 ```
 
-### Complete Pin Budget (All Peripherals Included):
+### Complete `Rev 4.10` Pin Budget (Matches `Config.h` 1-to-1)
 
-| Peripheral | Super Mini Pin | GPIO | Function |
-| :--- | :--- | :--- | :--- |
-| **WS2812B NeoPixel Ring** | `4` | `GPIO 4` | Addressable LED Data Line |
-| **Tactile Pushbutton** | `9` | `GPIO 9` | Button to GND (`INPUT_PULLUP`) |
-| **MAX98357A I2S BCLK** | `1` | `GPIO 1` | Audio Bit Clock |
-| **MAX98357A I2S LRC** | `2` | `GPIO 2` | Audio Word Select |
-| **MAX98357A I2S DIN** | `8` | `GPIO 8` | Audio Serial Data |
-| **Shared SPI Clock (SCK)** | `12` | `GPIO 12` | Clock for **both** SD Card & LCD |
-| **Shared SPI MOSI (SDA)** | `11` | `GPIO 11` | Data Out for **both** SD Card & LCD |
-| **MicroSD SPI MISO** | `13` | `GPIO 13` | Data In from SD Card |
-| **MicroSD Chip Select (CS)**| `5` | `GPIO 5` | Active-low SD card selector |
-| **[Phase 3] Round LCD CS** | `10` | `GPIO 10` | Active-low LCD selector |
-| **[Phase 3] Round LCD DC** | `7` | `GPIO 7` | Data/Command selector |
-| **[Phase 3] Round LCD RST** | `6` | `GPIO 6` | Display hardware reset |
-| **[Phase 3] Round LCD BLK** | `3` | `GPIO 3` | Backlight PWM dimmer |
-
-> [!NOTE]
-> That uses **13 out of the 14 available GPIO pins** on the ESP32-S3 Super Mini. Everything fits on this tiny board without needing multiplexers or port expanders!
+| Peripheral | Signal | GPIO | Function |
+| :--- | :--- | :---: | :--- |
+| **MAX98357A I2S** | `BCLK` | `GPIO 1` | Audio Bit Clock |
+| **MAX98357A I2S** | `LRC` (`WS`) | `GPIO 2` | Audio Word Select |
+| **MAX98357A I2S** | `DIN` | `GPIO 3` | Audio Serial Data (`PIN_I2S_DOUT`) |
+| **WS2812B LEDs** | `DIN` | `GPIO 4` | Addressable LED Data (via `330 Ω` `R1`) |
+| **GC9A01 Round LCD** | `RST` | `GPIO 5` | Display Hardware Reset |
+| **GC9A01 Round LCD** | `DC` | `GPIO 6` | Display Data / Command |
+| **GC9A01 Round LCD** | `CS` | `GPIO 7` | Active-low Display Chip Select |
+| **Onboard Blue LED** | `STATUS` | `GPIO 8` | SuperMini onboard status LED (active LOW, NC on PCB) |
+| **Pushbutton** | `BTN` | `GPIO 9` | `J_BTN` (`DS-316`) + onboard `SW1` (`INPUT_PULLUP`) |
+| **Mini MicroSD** | `CS` | `GPIO 10` | Active-low SD Card Chip Select |
+| **Shared SPI Bus** | `MOSI` (`SDA`) | `GPIO 11` | Data Out for **both** MicroSD & GC9A01 |
+| **Shared SPI Bus** | `SCK` (`SCL`) | `GPIO 12` | Clock for **both** MicroSD & GC9A01 |
+| **Mini MicroSD** | `MISO` | `GPIO 13` | Data In from SD Card |
 
 ---
 
-## 4. Option 2: 16MB Onboard Flash Partitioning
+## 4. Optional: 16MB Onboard Flash Partitioning (Custom ESP32-S3 Boards)
 
-If you purchase or already have an **ESP32-S3 Super Mini with 16MB Flash** (very common on AliExpress for ~$3.50):
-- You can partition the internal flash to allocate **10 MB to 12 MB for `LittleFS`**.
-- At 128 kbps, 1 second of MP3 audio $\approx$ 16 KB.
-- A 12-second goal horn is only ~192 KB.
-- **10 MB of LittleFS holds ~50 distinct goal horns and sounds** directly on the chip with zero external hardware.
+Standard `ESP32-S3 SuperMini` (`S3FH4R2`) boards ship with **4MB** Flash (see [WEB_FLASHER_GUIDE.md](WEB_FLASHER_GUIDE.md)). If you use a custom **16MB Flash** ESP32-S3 module and want `LittleFS` audio storage without an SD card, you can allocate ~11.75 MB for `LittleFS`:
 
-### 16MB Partition Table (`partitions_16MB.csv`):
 ```csv
 # Name,   Type, SubType, Offset,   Size,     Flags
 nvs,      data, nvs,     0x9000,   0x5000,
 otadata,  data, ota,     0xe000,   0x2000,
 app0,     app,  ota_0,   0x10000,  0x200000, # 2MB Firmware
 app1,     app,  ota_1,   0x210000, 0x200000, # 2MB OTA Update
-spiffs,   data, spiffs,  0x410000, 0xBC0000, # 11.75 MB LittleFS Storage!
+spiffs,   data, spiffs,  0x410000, 0xBC0000, # 11.75 MB LittleFS Storage
 ```
 
 ---
 
 ## 5. Summary & Recommendation
 
-1. **For Bench Testing Today**:
-   - You don't need any storage expansion or audio hardware yet. Test your ESP32-S3 Super Mini and NeoPixel light ring right now using [Rob_NHL_Goal_Light.ino](file:///Users/robtesta/Documents/Arduino/NHL%20Goal%20Light%2010.2026/Rob%20NHL%20Goal%20Light/Rob_NHL_Goal_Light.ino).
-2. **For Ultimate Audio & Custom Horns**:
-   - Pair the **MAX98357A I2S Amplifier (~$0.90)** with a **MicroSD SPI Module (~$0.50)**.
-   - This provides virtually infinite gigabytes of space for all 32 teams and custom horns, supports direct over-the-air file downloads from GitHub, and costs under $2.00 total for both boards!
+1. **Out-of-the-Box Today**: Compile and flash [NHL_Goal_Light.ino](NHL_Goal_Light/NHL_Goal_Light.ino) with `ENABLE_MICROSD_MODULE 0` — the built-in `MAX98357A` I2S synthesizer plays goal horns, arena buzzers, and victory fanfares immediately with zero external storage files needed.
+2. **Future Custom Team Horns & LCD Logos**: Populate `U3` with a 3.3V-direct `1×6` Mini MicroSD module and a `FAT32` microSD card (`≤ 32 GB`) — the V3 Carrier PCB `Rev 4.10` and Pedestal rear service window are already wired and mechanically cleared for it.

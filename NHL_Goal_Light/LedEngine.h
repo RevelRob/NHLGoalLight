@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include <math.h>
 #include <Adafruit_NeoPixel.h>
 #include "Config.h"
 #include "Teams.h"
@@ -11,6 +12,7 @@ enum LedMode {
   LED_IDLE_SOLID,
   LED_IDLE_CANDLE,
   LED_IDLE_ORBIT,
+  LED_INTERMISSION,
   LED_BEACON_GOAL,
   LED_STROBE_GOAL,
   LED_BREATHE_CELEBRATE,
@@ -18,7 +20,16 @@ enum LedMode {
   LED_HEARTBEAT,
   LED_OPPONENT_GOAL,
   LED_POWER_PLAY,
-  LED_VICTORY_RAINBOW
+  LED_VICTORY_RAINBOW,
+  LED_ALIGN_TEST
+};
+
+struct LedCoord {
+  uint16_t physIdx;
+  float angle;    // 0.0 = Front (12 o'clock), increasing CW in [0.0, 1.0)
+  float height;   // 0.0 = Bottom / Ring, 1.0 = Top of Tower
+  uint8_t zone;   // 0 = Ring, 1 = Tower (4 Parallel Strips or Spiral)
+  uint16_t localIdx;
 };
 
 class LedEngine {
@@ -31,12 +42,147 @@ private:
   int animStep;
   uint8_t brightness;
   uint16_t numLeds;
-  bool reverseDirection;
+  uint16_t ringCount;
+  uint16_t towerCount;
   uint8_t layout;
   uint8_t idleEffect;
   bool lightsEnabled;
   bool goalClassicRed;
+  bool intermissionActive;
+  uint8_t alignSubMode; // 0 = All, 1 = Ring Only, 2 = Tower Only
   const TeamData* activeTeam;
+  LedCoord coords[MAX_TOTAL_LEDS];
+
+  static inline float wrap01(float x) {
+    float r = fmodf(x, 1.0f);
+    return (r < 0.0f) ? (r + 1.0f) : r;
+  }
+
+  static inline float circDist(float a, float b) {
+    float d = fabsf(a - b);
+    return (d > 0.5f) ? (1.0f - d) : d;
+  }
+
+  void rebuildMap(const SystemConfig &cfg) {
+    SystemConfig c = cfg;
+    clampGeometryConfig(c);
+
+    layout = c.led_layout;
+    uint16_t R = c.ring_leds;
+    uint16_t S = c.strip_leds;
+    uint16_t SP = c.spiral_leds;
+
+    bool hasRing = (layout == LED_LAYOUT_RING || layout == LED_LAYOUT_RING_STRIPS4 || layout == LED_LAYOUT_RING_SPIRAL);
+    bool hasStrips4 = (layout == LED_LAYOUT_STRIPS4 || layout == LED_LAYOUT_RING_STRIPS4);
+    bool hasSpiral = (layout == LED_LAYOUT_SPIRAL || layout == LED_LAYOUT_RING_SPIRAL);
+
+    uint16_t tCount = hasStrips4 ? (uint16_t)(S * 4) : (hasSpiral ? SP : 0);
+    uint16_t rCount = hasRing ? R : 0;
+
+    // Clamp to MAX_TOTAL_LEDS safely
+    if ((uint32_t)rCount + (uint32_t)tCount > MAX_TOTAL_LEDS) {
+      if (hasRing && tCount > 0) {
+        if (rCount >= MAX_TOTAL_LEDS) rCount = MAX_TOTAL_LEDS;
+        tCount = MAX_TOTAL_LEDS - rCount;
+      } else if (rCount > MAX_TOTAL_LEDS) {
+        rCount = MAX_TOTAL_LEDS;
+      } else if (tCount > MAX_TOTAL_LEDS) {
+        tCount = MAX_TOTAL_LEDS;
+      }
+    }
+
+    ringCount = rCount;
+    towerCount = tCount;
+    uint16_t total = rCount + tCount;
+    if (total < 4) total = 4;
+
+    if (total != numLeds) {
+      numLeds = total;
+      strip.updateLength(numLeds);
+    }
+
+    uint16_t ringBase = 0;
+    uint16_t towerBase = 0;
+    if (hasRing && tCount > 0) {
+      if (c.led_ring_first) {
+        ringBase = 0;
+        towerBase = rCount;
+      } else {
+        towerBase = 0;
+        ringBase = tCount;
+      }
+    }
+
+    uint16_t outIdx = 0;
+
+    // 1. Ring pixels
+    if (hasRing && rCount > 0) {
+      uint16_t rOff = c.led_ring_offset % rCount;
+      for (uint16_t k = 0; k < rCount && outIdx < MAX_TOTAL_LEDS; k++) {
+        uint16_t dirIdx = c.led_reverse ? ((rCount - k) % rCount) : k;
+        uint16_t phys = ringBase + ((rOff + dirIdx) % rCount);
+        coords[outIdx].physIdx = phys;
+        coords[outIdx].angle = (float)k / (float)rCount;
+        coords[outIdx].height = 0.0f;
+        coords[outIdx].zone = 0;
+        coords[outIdx].localIdx = k;
+        outIdx++;
+      }
+    }
+
+    // 2. Four parallel vertical strips
+    if (hasStrips4 && tCount > 0) {
+      uint16_t cols = 4;
+      uint16_t rowsPerCol = tCount / cols;
+      if (rowsPerCol < 1) rowsPerCol = 1;
+      for (uint16_t col = 0; col < cols; col++) {
+        uint16_t dirCol = c.led_strip_reverse ? ((cols - col) % cols) : col;
+        uint16_t physCol = (c.led_strip_offset + dirCol) % cols;
+        for (uint16_t row = 0; row < rowsPerCol && outIdx < MAX_TOTAL_LEDS; row++) {
+          uint16_t vRow = c.led_vertical_flip ? (rowsPerCol - 1 - row) : row;
+          uint16_t wireRow = (c.led_strip_serpentine && (physCol & 1)) ? (rowsPerCol - 1 - vRow) : vRow;
+          uint16_t phys = towerBase + (physCol * rowsPerCol) + wireRow;
+          if (phys >= numLeds) phys = numLeds - 1;
+          coords[outIdx].physIdx = phys;
+          coords[outIdx].angle = (float)col * 0.25f;
+          coords[outIdx].height = (rowsPerCol > 1) ? ((float)row / (float)(rowsPerCol - 1)) : 0.5f;
+          coords[outIdx].zone = 1;
+          coords[outIdx].localIdx = col * rowsPerCol + row;
+          outIdx++;
+        }
+      }
+    }
+
+    // 3. Center rod upward spiral (Part 11)
+    if (hasSpiral && tCount > 0) {
+      float turns = (float)c.spiral_turns;
+      float offsetAngle = (float)c.led_strip_offset * 0.25f;
+      for (uint16_t k = 0; k < tCount && outIdx < MAX_TOTAL_LEDS; k++) {
+        uint16_t phys = towerBase + (c.led_vertical_flip ? (tCount - 1 - k) : k);
+        if (phys >= numLeds) phys = numLeds - 1;
+        float h = (tCount > 1) ? ((float)k / (float)(tCount - 1)) : 0.5f;
+        float rawAngle = ((float)k / (float)tCount) * turns;
+        float a = wrap01(rawAngle);
+        if (c.led_strip_reverse) a = wrap01(1.0f - a);
+        coords[outIdx].physIdx = phys;
+        coords[outIdx].angle = wrap01(a + offsetAngle);
+        coords[outIdx].height = h;
+        coords[outIdx].zone = 1;
+        coords[outIdx].localIdx = k;
+        outIdx++;
+      }
+    }
+
+    // Fill any remainder safely
+    while (outIdx < numLeds && outIdx < MAX_TOTAL_LEDS) {
+      coords[outIdx].physIdx = outIdx;
+      coords[outIdx].angle = (float)outIdx / (float)numLeds;
+      coords[outIdx].height = 0.0f;
+      coords[outIdx].zone = 0;
+      coords[outIdx].localIdx = outIdx;
+      outIdx++;
+    }
+  }
 
 public:
   LedEngine() : strip(NUM_LEDS_DEFAULT, PIN_NEOPIXEL, NEO_GRB + NEO_KHZ800),
@@ -47,12 +193,19 @@ public:
                 animStep(0),
                 brightness(DEFAULT_BRIGHTNESS),
                 numLeds(NUM_LEDS_DEFAULT),
-                reverseDirection(false),
-                layout(0),
+                ringCount(NUM_LEDS_DEFAULT),
+                towerCount(0),
+                layout(LED_LAYOUT_RING),
                 idleEffect(1),
                 lightsEnabled(true),
                 goalClassicRed(false),
-                activeTeam(&NHL_TEAMS[18]) {} // Default to Toronto Maple Leafs (TOR)
+                intermissionActive(false),
+                alignSubMode(0),
+                activeTeam(&NHL_TEAMS[26]) { // Default to Toronto Maple Leafs (TOR)
+    SystemConfig def;
+    initDefaultConfig(def);
+    rebuildMap(def);
+  }
 
   void begin() {
     strip.begin();
@@ -63,28 +216,24 @@ public:
 
   void configure(const SystemConfig &cfg) {
     lightsEnabled = cfg.hw_lights_enabled;
-    reverseDirection = cfg.led_reverse;
-    layout = cfg.led_layout;
     idleEffect = cfg.idle_effect;
     goalClassicRed = cfg.goal_classic_red;
     setBrightness(cfg.brightness);
+    rebuildMap(cfg);
 
-    uint16_t targetLeds = cfg.num_leds;
-    if (targetLeds < 4) targetLeds = 4;
-    if (targetLeds > 300) targetLeds = 300;
-
-    if (targetLeds != numLeds) {
-      numLeds = targetLeds;
-      strip.updateLength(numLeds);
-    }
-
-    if (!lightsEnabled || idleEffect == 0) {
+    if (!lightsEnabled) {
       setMode(LED_OFF);
       strip.clear();
       strip.show();
-    } else if (!isCelebrating() && currentMode != LED_AP_CONFIG) {
+    } else if (!isCelebrating() && currentMode != LED_AP_CONFIG && currentMode != LED_ALIGN_TEST) {
       returnToIdle();
     }
+  }
+
+  // Temporarily previews unsaved geometry & orientation settings without mutating NVS config
+  void previewGeometry(const SystemConfig &tmpCfg) {
+    setBrightness(tmpCfg.brightness);
+    rebuildMap(tmpCfg);
   }
 
   void setTeam(const TeamData* team) {
@@ -98,6 +247,23 @@ public:
     strip.setBrightness(b);
   }
 
+  void setIntermissionActive(bool active) {
+    if (intermissionActive == active) return;
+    intermissionActive = active;
+    if (lightsEnabled && !isCelebrating() && currentMode != LED_AP_CONFIG && currentMode != LED_ALIGN_TEST) {
+      returnToIdle();
+    }
+  }
+
+  void setAlignmentMode(bool active, uint8_t subMode = 0) {
+    if (active) {
+      alignSubMode = (subMode <= 2) ? subMode : 0;
+      setMode(LED_ALIGN_TEST, 300000UL); // 5-minute safety auto-timeout
+    } else if (currentMode == LED_ALIGN_TEST) {
+      returnToIdle();
+    }
+  }
+
   void setMode(LedMode mode, uint32_t duration = 0) {
     currentMode = mode;
     modeStartTime = millis();
@@ -109,7 +275,7 @@ public:
   LedMode getMode() const { return currentMode; }
 
   bool isCelebrating() const {
-    return currentMode == LED_BEACON_GOAL || 
+    return currentMode == LED_BEACON_GOAL ||
            currentMode == LED_STROBE_GOAL ||
            currentMode == LED_BREATHE_CELEBRATE ||
            currentMode == LED_SIREN_DUAL ||
@@ -118,6 +284,14 @@ public:
   }
 
   void returnToIdle() {
+    if (!lightsEnabled) {
+      setMode(LED_OFF);
+      return;
+    }
+    if (intermissionActive) {
+      setMode(LED_INTERMISSION);
+      return;
+    }
     switch (idleEffect) {
       case 0: setMode(LED_OFF); break;
       case 1: setMode(LED_IDLE_BREATHE); break;
@@ -129,7 +303,7 @@ public:
   }
 
   void update() {
-    if (!lightsEnabled && currentMode != LED_AP_CONFIG) {
+    if (!lightsEnabled && currentMode != LED_AP_CONFIG && currentMode != LED_ALIGN_TEST) {
       if (animStep == 0) {
         strip.clear();
         strip.show();
@@ -154,58 +328,21 @@ public:
           animStep = 1;
         }
         break;
-
-      case LED_AP_CONFIG:
-        renderApBeacon(now);
-        break;
-
-      case LED_BEACON_GOAL:
-        renderRotatingBeacon(now);
-        break;
-
-      case LED_STROBE_GOAL:
-        renderArenaStrobe(now);
-        break;
-
-      case LED_BREATHE_CELEBRATE:
-        renderCelebrationBreathe(now);
-        break;
-
-      case LED_SIREN_DUAL:
-        renderDualSiren(now);
-        break;
-
-      case LED_HEARTBEAT:
-        renderHeartbeat(now);
-        break;
-
-      case LED_OPPONENT_GOAL:
-        renderOpponentFlash(now);
-        break;
-
-      case LED_POWER_PLAY:
-        renderPowerPlay(now);
-        break;
-
-      case LED_IDLE_BREATHE:
-        renderBreathe(now);
-        break;
-
-      case LED_IDLE_SOLID:
-        renderSolidTeamColour(now);
-        break;
-
-      case LED_IDLE_CANDLE:
-        renderCandleFlicker(now);
-        break;
-
-      case LED_IDLE_ORBIT:
-        renderOrbit(now);
-        break;
-
-      case LED_VICTORY_RAINBOW:
-        renderRainbow(now);
-        break;
+      case LED_AP_CONFIG:         renderApBeacon(now); break;
+      case LED_BEACON_GOAL:       renderRotatingBeacon(now); break;
+      case LED_STROBE_GOAL:       renderArenaStrobe(now); break;
+      case LED_BREATHE_CELEBRATE: renderCelebrationBreathe(now); break;
+      case LED_SIREN_DUAL:        renderDualSiren(now); break;
+      case LED_HEARTBEAT:         renderHeartbeat(now); break;
+      case LED_OPPONENT_GOAL:     renderOpponentFlash(now); break;
+      case LED_POWER_PLAY:        renderPowerPlay(now); break;
+      case LED_IDLE_BREATHE:      renderBreathe(now); break;
+      case LED_IDLE_SOLID:        renderSolidTeamColour(now); break;
+      case LED_IDLE_CANDLE:       renderCandleFlicker(now); break;
+      case LED_IDLE_ORBIT:        renderOrbit(now); break;
+      case LED_INTERMISSION:      renderIntermission(now); break;
+      case LED_VICTORY_RAINBOW:   renderRainbow(now); break;
+      case LED_ALIGN_TEST:        renderAlignmentTest(now); break;
     }
   }
 
@@ -214,50 +351,40 @@ private:
   inline uint8_t goalG() const { return goalClassicRed ? 15  : activeTeam->primaryG; }
   inline uint8_t goalB() const { return goalClassicRed ? 15  : activeTeam->primaryB; }
 
-  int mapLedIndex(int idx) {
-    if (numLeds == 0) return 0;
-    int safeIdx = idx % numLeds;
-    if (safeIdx < 0) safeIdx += numLeds;
-    return reverseDirection ? ((numLeds - 1) - safeIdx) : safeIdx;
-  }
-
-  // 1. Rotating Halogen Beacon: Sharp focal beam with smooth parabolic decay simulating a revolving mirror
+  // 1. Rotating Halogen Beacon: 3D cylindrical angular beam across Ring + Tower
   void renderRotatingBeacon(unsigned long now) {
     if (now - lastFrameTime < 35) return; // ~28 FPS smooth rotation
     lastFrameTime = now;
 
     strip.clear();
+    float beamAngle = (float)(animStep % 24) / 24.0f;
+    const float beamHalfAngle = 0.20f;
 
-    // Calculate dynamic beam half-width based on ring size
-    int beamHalfWidth = (numLeds <= 16) ? 2 : (numLeds <= 24 ? 3 : (numLeds / 6));
-    if (beamHalfWidth < 1) beamHalfWidth = 1;
+    for (uint16_t i = 0; i < numLeds; i++) {
+      float d = circDist(coords[i].angle, beamAngle);
+      if (d <= beamHalfAngle) {
+        float norm = d / beamHalfAngle;
+        float intensity = 1.0f - (norm * norm * 0.85f);
+        if (intensity < 0.1f) intensity = 0.1f;
 
-    for (int offset = -beamHalfWidth; offset <= beamHalfWidth; offset++) {
-      int pixelIdx = mapLedIndex(animStep + offset);
-      float distance = abs(offset) / (float)beamHalfWidth;
-      // Parabolic falloff curve
-      float intensity = 1.0f - (distance * distance * 0.85f);
-      if (intensity < 0.1f) intensity = 0.1f;
+        uint8_t r = (uint8_t)(goalR() * intensity);
+        uint8_t g = (uint8_t)(goalG() * intensity);
+        uint8_t b = (uint8_t)(goalB() * intensity);
 
-      uint8_t r = (uint8_t)(goalR() * intensity);
-      uint8_t g = (uint8_t)(goalG() * intensity);
-      uint8_t b = (uint8_t)(goalB() * intensity);
-
-      // Core focus receives bright white highlight
-      if (offset == 0) {
-        r = qadd8(r, 60);
-        g = qadd8(g, 60);
-        b = qadd8(b, 60);
+        if (d < 0.055f) {
+          r = qadd8(r, 60);
+          g = qadd8(g, 60);
+          b = qadd8(b, 60);
+        }
+        strip.setPixelColor(coords[i].physIdx, strip.Color(r, g, b));
       }
-
-      strip.setPixelColor(pixelIdx, strip.Color(r, g, b));
     }
 
     strip.show();
-    animStep = (animStep + 1) % numLeds;
+    animStep = (animStep + 1) % 24;
   }
 
-  // 2. High-Speed Arena Strobe: Blinding stadium strobe with crisp alternating bursts
+  // 2. High-Speed Arena Strobe
   void renderArenaStrobe(unsigned long now) {
     if (now - lastFrameTime < 45) return;
     lastFrameTime = now;
@@ -267,23 +394,17 @@ private:
     int phase = (animStep / 4) % 3;
 
     if (flash) {
-      if (phase == 0) {
-        // Full flash white
-        for (int i = 0; i < numLeds; i++) {
-          strip.setPixelColor(i, strip.Color(255, 255, 255));
-        }
-      } else if (phase == 1) {
-        // Goal colour flash
-        for (int i = 0; i < numLeds; i++) {
-          strip.setPixelColor(i, strip.Color(goalR(), goalG(), goalB()));
-        }
-      } else {
-        // Alternating split
-        for (int i = 0; i < numLeds; i++) {
-          if (i % 2 == 0) {
-            strip.setPixelColor(i, strip.Color(255, 255, 255));
+      for (uint16_t i = 0; i < numLeds; i++) {
+        if (phase == 0) {
+          strip.setPixelColor(coords[i].physIdx, strip.Color(255, 255, 255));
+        } else if (phase == 1) {
+          strip.setPixelColor(coords[i].physIdx, strip.Color(goalR(), goalG(), goalB()));
+        } else {
+          bool isWhite = (coords[i].angle < 0.5f);
+          if (isWhite) {
+            strip.setPixelColor(coords[i].physIdx, strip.Color(255, 255, 255));
           } else {
-            strip.setPixelColor(i, strip.Color(goalR(), goalG(), goalB()));
+            strip.setPixelColor(coords[i].physIdx, strip.Color(goalR(), goalG(), goalB()));
           }
         }
       }
@@ -292,46 +413,40 @@ private:
     animStep = (animStep + 1) % 24;
   }
 
-  // 3. Team Colour Breathe (Celebration): High energy pulsing across all LEDs in unison
+  // 3. Team Colour Breathe (Celebration)
   void renderCelebrationBreathe(unsigned long now) {
     if (now - lastFrameTime < 25) return;
     lastFrameTime = now;
 
-    // Fast celebration rhythm (~1.1s cycle)
     float val = (exp(sin(now / 350.0 * PI)) - 0.36787944) * 108.0;
     uint8_t factor = (uint8_t)constrain(val, 20.0, 255.0);
 
-    for (int i = 0; i < numLeds; i++) {
-      uint8_t r = (goalR() * factor) / 255;
-      uint8_t g = (goalG() * factor) / 255;
-      uint8_t b = (goalB() * factor) / 255;
+    uint8_t r = (goalR() * factor) / 255;
+    uint8_t g = (goalG() * factor) / 255;
+    uint8_t b = (goalB() * factor) / 255;
+    for (uint16_t i = 0; i < numLeds; i++) {
       strip.setPixelColor(i, strip.Color(r, g, b));
     }
     strip.show();
   }
 
-  // 4. Dual Siren Flasher: Authentic emergency lightbar wig-wag (left half goal colour, right half white)
+  // 4. Dual Siren Flasher: Left half (goal color) vs Right half (white) wig-wag
   void renderDualSiren(unsigned long now) {
     if (now - lastFrameTime < 60) return;
     lastFrameTime = now;
 
     strip.clear();
-    int half = numLeds / 2;
     int step = animStep % 12;
-
     bool sideA = (step < 6);
     bool flashOn = (step % 2 == 0);
 
     if (flashOn) {
-      int start = sideA ? 0 : half;
-      int end = sideA ? half : numLeds;
-
-      for (int i = start; i < end; i++) {
-        int idx = mapLedIndex(i);
-        if (sideA) {
-          strip.setPixelColor(idx, strip.Color(goalR(), goalG(), goalB()));
-        } else {
-          strip.setPixelColor(idx, strip.Color(255, 255, 255));
+      for (uint16_t i = 0; i < numLeds; i++) {
+        bool isSideA = (coords[i].angle < 0.5f);
+        if (sideA && isSideA) {
+          strip.setPixelColor(coords[i].physIdx, strip.Color(goalR(), goalG(), goalB()));
+        } else if (!sideA && !isSideA) {
+          strip.setPixelColor(coords[i].physIdx, strip.Color(255, 255, 255));
         }
       }
     }
@@ -340,27 +455,24 @@ private:
     animStep++;
   }
 
-  // 5. Heartbeat Pulse: Urgent double-thump goal surge
+  // 5. Heartbeat Pulse
   void renderHeartbeat(unsigned long now) {
     if (now - lastFrameTime < 25) return;
     lastFrameTime = now;
 
     unsigned long cycleTime = now % 900;
     float intensity = 0.05f;
-
     if (cycleTime < 180) {
-      // First pulse
       intensity = sin((cycleTime / 180.0f) * PI);
     } else if (cycleTime >= 240 && cycleTime < 420) {
-      // Second pulse (stronger)
-      intensity = sin(((cycleTime - 240) / 180.0f) * PI) * 1.0f;
+      intensity = sin(((cycleTime - 240) / 180.0f) * PI);
     }
 
     uint8_t factor = (uint8_t)constrain(intensity * 255.0f, 12.0f, 255.0f);
-    for (int i = 0; i < numLeds; i++) {
-      uint8_t r = (goalR() * factor) / 255;
-      uint8_t g = (goalG() * factor) / 255;
-      uint8_t b = (goalB() * factor) / 255;
+    uint8_t r = (goalR() * factor) / 255;
+    uint8_t g = (goalG() * factor) / 255;
+    uint8_t b = (goalB() * factor) / 255;
+    for (uint16_t i = 0; i < numLeds; i++) {
       strip.setPixelColor(i, strip.Color(r, g, b));
     }
     strip.show();
@@ -373,8 +485,8 @@ private:
     bool on = (animStep % 2 == 0);
     strip.clear();
     if (on) {
-      for (int i = 0; i < numLeds; i++) {
-        strip.setPixelColor(i, strip.Color(140, 30, 0)); // Subdued amber warning
+      for (uint16_t i = 0; i < numLeds; i++) {
+        strip.setPixelColor(i, strip.Color(140, 30, 0));
       }
     }
     strip.show();
@@ -382,43 +494,64 @@ private:
   }
 
   void renderPowerPlay(unsigned long now) {
-    if (now - lastFrameTime < 50) return;
+    if (now - lastFrameTime < 45) return;
     lastFrameTime = now;
 
-    strip.clear();
-    int lead = animStep % numLeds;
-    for (int i = 0; i < numLeds; i++) {
-      int idx = mapLedIndex(i);
-      if (i == lead || i == (lead + 1) % numLeds) {
-        strip.setPixelColor(idx, strip.Color(255, 180, 0)); // Vibrant Gold Accent
+    float leadAngle = (float)(animStep % 24) / 24.0f;
+    float waveHeight = (float)(animStep % 24) / 23.0f;
+
+    for (uint16_t i = 0; i < numLeds; i++) {
+      bool goldHit = (circDist(coords[i].angle, leadAngle) < 0.09f);
+      if (coords[i].zone == 1 && fabsf(coords[i].height - waveHeight) < 0.14f) {
+        goldHit = true;
+      }
+      if (goldHit) {
+        strip.setPixelColor(coords[i].physIdx, strip.Color(255, 180, 0));
       } else {
-        strip.setPixelColor(idx, strip.Color(activeTeam->primaryR / 3, activeTeam->primaryG / 3, activeTeam->primaryB / 3));
+        strip.setPixelColor(coords[i].physIdx, strip.Color(activeTeam->primaryR / 3, activeTeam->primaryG / 3, activeTeam->primaryB / 3));
       }
     }
     strip.show();
-    animStep++;
+    animStep = (animStep + 1) % 24;
   }
 
-  // AP Setup Mode: Subtle gentle breathing on first pixel (pixel 0) in warm amber/orange
+  // AP Setup Mode: Gentle warm amber breath on physical pixel 0
   void renderApBeacon(unsigned long now) {
     if (now - lastFrameTime < 30) return;
     lastFrameTime = now;
 
     strip.clear();
-    // Smooth, slow breathing cycle (~2.5s)
     float val = (exp(sin(now / 2500.0 * PI)) - 0.36787944) * 108.0;
     uint8_t factor = (uint8_t)constrain(val, 6.0, 180.0);
 
-    // Warm amber / orange (RGB 255, 120, 0)
     uint8_t r = (255 * factor) / 255;
     uint8_t g = (120 * factor) / 255;
-    uint8_t b = 0;
-
-    strip.setPixelColor(0, strip.Color(r, g, b));
+    strip.setPixelColor(0, strip.Color(r, g, 0));
     strip.show();
   }
 
-  // Idle: Subtle gentle team breathe
+  // Live Intermission Glow: Calm relaxed team + cool ice cyan blend
+  void renderIntermission(unsigned long now) {
+    if (now - lastFrameTime < 35) return;
+    lastFrameTime = now;
+
+    float val = (exp(sin(now / 3200.0 * PI)) - 0.36787944) * 108.0;
+    uint8_t factor = (uint8_t)constrain(val, 14.0, 175.0);
+
+    // Blend 65% team primary + 35% cool ice cyan (30, 170, 220)
+    uint8_t baseR = (uint8_t)((activeTeam->primaryR * 65 + 30 * 35) / 100);
+    uint8_t baseG = (uint8_t)((activeTeam->primaryG * 65 + 170 * 35) / 100);
+    uint8_t baseB = (uint8_t)((activeTeam->primaryB * 65 + 220 * 35) / 100);
+
+    uint8_t r = (baseR * factor) / 255;
+    uint8_t g = (baseG * factor) / 255;
+    uint8_t b = (baseB * factor) / 255;
+    for (uint16_t i = 0; i < numLeds; i++) {
+      strip.setPixelColor(i, strip.Color(r, g, b));
+    }
+    strip.show();
+  }
+
   void renderBreathe(unsigned long now) {
     if (now - lastFrameTime < 30) return;
     lastFrameTime = now;
@@ -426,32 +559,30 @@ private:
     float val = (exp(sin(now / 2200.0 * PI)) - 0.36787944) * 108.0;
     uint8_t factor = (uint8_t)constrain(val, 10.0, 255.0);
 
-    for (int i = 0; i < numLeds; i++) {
-      uint8_t r = (activeTeam->primaryR * factor) / 255;
-      uint8_t g = (activeTeam->primaryG * factor) / 255;
-      uint8_t b = (activeTeam->primaryB * factor) / 255;
+    uint8_t r = (activeTeam->primaryR * factor) / 255;
+    uint8_t g = (activeTeam->primaryG * factor) / 255;
+    uint8_t b = (activeTeam->primaryB * factor) / 255;
+    for (uint16_t i = 0; i < numLeds; i++) {
       strip.setPixelColor(i, strip.Color(r, g, b));
     }
     strip.show();
   }
 
-  // Idle: Solid team colour
   void renderSolidTeamColour(unsigned long now) {
     if (now - lastFrameTime < 250) return;
     lastFrameTime = now;
 
-    for (int i = 0; i < numLeds; i++) {
+    for (uint16_t i = 0; i < numLeds; i++) {
       strip.setPixelColor(i, strip.Color(activeTeam->primaryR, activeTeam->primaryG, activeTeam->primaryB));
     }
     strip.show();
   }
 
-  // Idle: Candle / Ember flicker
   void renderCandleFlicker(unsigned long now) {
     if (now - lastFrameTime < 70) return;
     lastFrameTime = now;
 
-    for (int i = 0; i < numLeds; i++) {
+    for (uint16_t i = 0; i < numLeds; i++) {
       uint8_t flicker = random(30, 230);
       uint8_t r = (activeTeam->primaryR * flicker) / 255;
       uint8_t g = (activeTeam->primaryG * flicker) / 255;
@@ -461,39 +592,101 @@ private:
     strip.show();
   }
 
-  // Idle: Slow gentle orbit
   void renderOrbit(unsigned long now) {
-    if (now - lastFrameTime < 160) return;
+    if (now - lastFrameTime < 90) return;
     lastFrameTime = now;
 
     strip.clear();
-    int head = animStep % numLeds;
-    for (int offset = -1; offset <= 1; offset++) {
-      int idx = mapLedIndex(head + offset);
-      float factor = (offset == 0) ? 0.75f : 0.2f;
-      uint8_t r = (uint8_t)(activeTeam->primaryR * factor);
-      uint8_t g = (uint8_t)(activeTeam->primaryG * factor);
-      uint8_t b = (uint8_t)(activeTeam->primaryB * factor);
-      strip.setPixelColor(idx, strip.Color(r, g, b));
+    float headAngle = (float)(animStep % 24) / 24.0f;
+    for (uint16_t i = 0; i < numLeds; i++) {
+      float d = circDist(coords[i].angle, headAngle);
+      float factor = (d < 0.05f) ? 0.85f : ((d < 0.14f) ? 0.25f : 0.0f);
+      if (factor > 0.0f) {
+        strip.setPixelColor(coords[i].physIdx, strip.Color(
+          (uint8_t)(activeTeam->primaryR * factor),
+          (uint8_t)(activeTeam->primaryG * factor),
+          (uint8_t)(activeTeam->primaryB * factor)
+        ));
+      }
     }
     strip.show();
-    animStep = (animStep + 1) % numLeds;
+    animStep = (animStep + 1) % 24;
   }
 
   void renderRainbow(unsigned long now) {
     if (now - lastFrameTime < 25) return;
     lastFrameTime = now;
 
-    for (int i = 0; i < numLeds; i++) {
-      int idx = mapLedIndex(i);
-      int pixelHue = (animStep * 256 + (i * 65536L / numLeds)) & 0xFFFF;
-      strip.setPixelColor(idx, strip.gamma32(strip.ColorHSV(pixelHue)));
+    for (uint16_t i = 0; i < numLeds; i++) {
+      uint32_t hueOffset = (uint32_t)((coords[i].angle + coords[i].height * 0.25f) * 65536.0f);
+      uint16_t pixelHue = (uint16_t)((animStep * 256UL + hueOffset) & 0xFFFF);
+      strip.setPixelColor(coords[i].physIdx, strip.gamma32(strip.ColorHSV(pixelHue)));
     }
     strip.show();
     animStep = (animStep + 1) % 256;
   }
 
-  // Saturating 8-bit addition helper
+  // Interactive Visual Alignment Test:
+  // Ring: Red = Front (12 o'clock), Green = Next CW pixel, Cyan = Clockwise orbiting dot
+  // Tower (4 Strips / Spiral): Amber = Bottom->Top rising pulse, Red = Front face, Green = Right face (+90 deg CW)
+  void renderAlignmentTest(unsigned long now) {
+    if (now - lastFrameTime < 45) return;
+    lastFrameTime = now;
+
+    strip.clear();
+    float cwSweepAngle = (float)(animStep % 32) / 32.0f;
+    float riseHeight = (float)(animStep % 24) / 23.0f;
+
+    for (uint16_t i = 0; i < numLeds; i++) {
+      const LedCoord &c = coords[i];
+
+      if (c.zone == 0) {
+        if (alignSubMode == 2) continue; // Tower Only test
+        // Base dim slate so every ring pixel is visible
+        uint8_t r = 6, g = 8, b = 14;
+
+        // Orbiting Cyan CW sweep dot
+        if (circDist(c.angle, cwSweepAngle) < 0.055f) {
+          r = 0; g = 225; b = 255;
+        }
+        // Fixed Red Front marker (k == 0) & Green next CW marker (k == 1)
+        if (c.localIdx == 0) {
+          r = 255; g = 20; b = 20;
+        } else if (c.localIdx == 1) {
+          r = 20; g = 255; b = 60;
+        }
+        strip.setPixelColor(c.physIdx, strip.Color(r, g, b));
+
+      } else {
+        if (alignSubMode == 1) continue; // Ring Only test
+        // Base dim amber on tower pixels
+        uint8_t r = 14, g = 8, b = 0;
+
+        // Rising Bottom -> Top Amber/Gold pulse
+        float hd = fabsf(c.height - riseHeight);
+        if (hd < 0.16f) {
+          float k = 1.0f - (hd / 0.16f);
+          r = (uint8_t)(40 + 215 * k);
+          g = (uint8_t)(20 + 155 * k);
+          b = 0;
+        }
+
+        // Fixed Front (Red) & Right/+90° CW (Green) orientation markers on lower section
+        if (c.height <= 0.22f) {
+          if (circDist(c.angle, 0.0f) < 0.065f) {
+            r = 255; g = 20; b = 20;
+          } else if (circDist(c.angle, 0.25f) < 0.065f) {
+            r = 20; g = 255; b = 60;
+          }
+        }
+        strip.setPixelColor(c.physIdx, strip.Color(r, g, b));
+      }
+    }
+
+    strip.show();
+    animStep = (animStep + 1) % 96;
+  }
+
   static inline uint8_t qadd8(uint8_t i, uint8_t j) {
     int t = i + j;
     if (t > 255) t = 255;

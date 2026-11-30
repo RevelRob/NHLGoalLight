@@ -1,172 +1,120 @@
-# Hardware Specifications & Wiring Guide
+# Hardware Specifications — V3 Carrier PCB `Rev 4.10` & Enclosure
 
-This document defines the hardware Bill of Materials (BOM), recommended microcontroller boards, pinouts, power requirements, and 3D printing enclosure guidelines for **Rob's NHL Goal Light**.
+This document defines the V3 hardware Bill of Materials (BOM), locked `ESP32-S3 SuperMini` pinout (matching [Config.h](NHL_Goal_Light/Config.h) and Carrier PCB `Rev 4.10`), power architecture, speaker options, and V3 3D-printed enclosure summary.
+
+For complete PCB fabrication/soldering instructions and 3D print plates, see:
+- [README_V3_PCB_PRODUCTION.md](../PCB_V3/README_V3_PCB_PRODUCTION.md)
+- [README_V3_BOM_SLICER_AND_BUILD_GUIDE.md](../MakerWorld/README_V3_BOM_SLICER_AND_BUILD_GUIDE.md)
 
 ---
 
 ## 1. Bill of Materials (BOM)
 
-### Core Electronics
+### Core Electronics (V3 Carrier PCB `Rev 4.10`)
 
-| Component | Recommended Model | Alternative Options | Notes |
+| Qty | Component | Exact Spec / Model | Notes |
+| :---: | :--- | :--- | :--- |
+| **1** | **Custom Carrier PCB** | **V3 `Rev 4.10`** (`Ø 78.0 × 73.0 mm`, `1.6 mm` FR-4, 2-layer, `1 oz` copper) | Gerbers: [NHL_Goal_Light_Carrier_V3_Gerbers.zip](../PCB_V3/NHL_Goal_Light_Carrier_V3_Gerbers.zip); Dry-fit STL on Plate 9 |
+| **1** | **Microcontroller (`U1`)** | **ESP32-S3 SuperMini** (`22.5 × 18.0 mm`, `2×9` pins, USB-C) | Mounted **components & USB-C facing UP (`+Z`)**, USB-C pointing Rear (`-Y`) |
+| **1** | **I2S Amplifier (`U2`)** | **MAX98357A I2S Class-D Amp** (purple `GY-MAX98357A` breakout, `1×7`) | Digital I2S input; `JP_GAIN` selects `+6 / +9 (default) / +12 dB` |
+| **1** | **Speaker** *(choose 1)* | **Option A:** `45×31 mm` boxed 4Ω 3W eared speaker<br>**Option B:** `35×25 mm` 4Ω 3W oval cavity speaker | Match with `02_V3_Pedestal_Box_Speaker` or `02_V3_Pedestal_Oval_Speaker` |
+| **1** | **LED Array (`J_LED`)** | **WS2812B 24-LED** *(or 16-LED)* NeoPixel ring + optional vertical strip | Mounts on `10_LED_Deck` + `11_LED_Strip_Rod_Tower`; 5V rail via `330 Ω` `R1` |
+| **1** | **Schottky Diode (`D1`)** | **`SB240`** (`2 A` `40 V` DO-15 axial, `0.71–0.86 mm` leads) | `SR240` equivalent (`1N5819` low-current fallback); **do NOT use `1N5822`** |
+| **1** | **Resistor (`R1`)** | **`330 Ω`** 1/4W axial resistor *(or `470 Ω`)* | Inline signal protection between `GPIO 4` and NeoPixel `DIN` |
+| **1** | **Bulk Cap (`C1`)** | **`1000 µF`** `10V` or `16V` radial electrolytic (`5.0 mm` pitch, `Ø ≤ 8 mm`) | Buffers `+5V_SYS` against LED/audio current spikes |
+| **1** | **Logic Cap (`C2`)** | **`47 µF`** `10V` or `16V` radial electrolytic (`2.54 mm` pitch, `Ø 5 mm`) | Decouples `+3V3` rail for Wi-Fi, `GC9A01`, and MicroSD stability |
+| **1** | **Bench Switch (`SW1`)** | `6×6×5 mm` 4-pin through-hole tactile switch | Onboard bench-test button wired in parallel with `J_BTN` (`GPIO 9`) |
+| **1** | **Power Supply (`J_PWR`)** | `5V 2A–3A` adapter (`26B` USB pigtail or `26C` `Ø 8 mm` DC barrel jack) | `3A` recommended with dual LED rings + loud 3W speaker |
+
+### Optional Modules & Harnesses
+
+| Qty | Component | Exact Spec / Model | Notes |
+| :---: | :--- | :--- | :--- |
+| **1** | **Round LCD (`J_LCD`)** | **GC9A01 1.28" 240×240 IPS SPI LCD** (`1×7`: `VCC,GND,SCL,SDA,DC,CS,RST`) | Secured with `22_GC9A01_Rear_Retainer_Clip`; omit if using `19`/`19B`/`19C` medallions |
+| **1** | **Mini MicroSD (`U3`)** | **Compact `1×6` 3.3V-direct SPI module** (`~17.7 × 17.6 mm`, **no `AMS1117`**) | Pins L→R (slot rear): `GND, MISO, CLK, MOSI, CS, 3V3`. Set `ENABLE_MICROSD_MODULE 1` in `Config.h` when supported |
+| **1** | **Rear Button (`J_BTN`)** | **`DS-316` `10 mm` momentary pushbutton** (`M10` thread + knurled nut) | Mounts into `-115°` `25_V3_DS316_Button_Insert` (or use `24` blank plug) |
+| **1 set** | **Headers & Jumpers** | `2.54 mm` female headers (`2× 1×9`, `1× 1×7`, `1× 1×6`) + `J_*` male/KF2510 headers + `10 cm` `1×7` & `1×3` cables | Optional `2.54 mm` male headers + shunt caps for `JP_GAIN`, `JP_D1`, `JP_R1` |
+| **4–8** | **M3 Fasteners** | **Heat-set:** `M3 × 5.7 OD 4.6` inserts + `M3 × 8 / 10 mm`<br>**Standalone:** `M3 × 12 mm` (PCB) / `M3 × 14 mm` (Cage) | Stepped dual-purpose bores (`Ø 4.0 mm` insert pocket / `Ø 2.75 mm` lower pilot) |
+
+---
+
+## 2. Microcontroller: ESP32-S3 SuperMini
+
+The **ESP32-S3 SuperMini** (`S3FH4R2`) is the primary V3 controller:
+- **Form Factor**: `22.5 × 18.0 mm`, `2×9` headers. On Carrier PCB `Rev 4.10`, `U1` mounts **components/USB-C/BOOT/RESET facing UP (`+Z`)** with USB-C pointing Rear (`-Y`) behind `02_V3`'s hidden `40.0 mm` collar service window.
+- **CPU**: Dual-core Xtensa LX7 @ up to 240 MHz (`Core 0` runs the `AudioEngine` I2S task; `Core 1` runs `loop()`, `WebServer`, `LedEngine`, and `NhlClient`).
+- **Flash / Partition**: `4MB` Flash (`dio`, `40m` in `flash_device.sh`), USB CDC on boot enabled.
+- **Onboard Peripherals**: Blue status LED on `GPIO 8` (active LOW, NC on PCB) and `BOOT` button on `GPIO 0` (also acts as a backup test/AP-reset button in firmware).
+
+---
+
+## 3. Locked `Rev 4.10` / `Config.h` Pinout (`ESP32-S3 SuperMini`)
+
+Every GPIO below matches [Config.h](NHL_Goal_Light/Config.h) lines 11–33 and Carrier PCB `Rev 4.10` **1-to-1**:
+
+| Peripheral | Signal | GPIO | Carrier PCB Destination / Notes |
+| :--- | :--- | :---: | :--- |
+| **MAX98357A I2S Amp** | `BCLK` | `GPIO 1` | `U2` Pin 6 (`BCLK`) |
+| **MAX98357A I2S Amp** | `LRC` (`WS`) | `GPIO 2` | `U2` Pin 7 (`LRC`) |
+| **MAX98357A I2S Amp** | `DIN` | `GPIO 3` | `U2` Pin 5 (`DIN`) |
+| **WS2812B NeoPixels** | `DIN` | `GPIO 4` | Through `330 Ω` `R1` (optional bypass `JP_R1`) $\rightarrow$ `J_LED` Pin 2 |
+| **GC9A01 Round LCD** | `RST` | `GPIO 5` | `J_LCD` Pin 7 (`RST`) |
+| **GC9A01 Round LCD** | `DC` | `GPIO 6` | `J_LCD` Pin 5 (`DC`) |
+| **GC9A01 Round LCD** | `CS` | `GPIO 7` | `J_LCD` Pin 6 (`CS`) |
+| **Onboard Status LED** | `PIN_STATUS_LED` | `GPIO 8` | Onboard blue LED (active LOW; NC on Carrier PCB) |
+| **Goal / Test Button** | `PIN_BUTTON` | `GPIO 9` | `J_BTN` Pin 1 + onboard `SW1` (`INPUT_PULLUP` to `GND`; `GPIO 0` `BOOT` also monitored) |
+| **Mini MicroSD SPI** | `CS` | `GPIO 10` | `U3` Pin 5 (`CS`) |
+| **Shared SPI Bus** | `MOSI` (`SDA`) | `GPIO 11` | `U3` Pin 4 (`MOSI`) + `J_LCD` Pin 4 (`SDA`) |
+| **Shared SPI Bus** | `SCK` (`SCL`) | `GPIO 12` | `U3` Pin 3 (`CLK`) + `J_LCD` Pin 3 (`SCL`) |
+| **Mini MicroSD SPI** | `MISO` | `GPIO 13` | `U3` Pin 2 (`MISO`) |
+| **Power Rails** | `+5V_SYS`, `+3V3`, `GND` | — | `+5V_EXT` (`J_PWR`) $\rightarrow$ `D1` (`SB240`) $\rightarrow$ `+5V_SYS`; `U1` LDO supplies `+3V3` |
+
+*(Alternative board profiles for Seeed XIAO ESP32-C3 and ESP32-WROOM-32 exist in `Config.h` and [WIRING_GUIDE.md](WIRING_GUIDE.md) for DIY non-PCB builds.)*
+
+---
+
+## 4. Power Architecture & Electrical Protection (`Rev 4.10`)
+
+```text
+  J_PWR (+5V_EXT) ──► [ D1: SB240 Schottky ] ──► +5V_SYS (≈ 4.6V)
+                             (JP_D1 open)              │
+                                                       ├──► U1 ESP32-S3 5V Pin ──► Onboard 3.3V LDO ──► +3V3 Bus
+                                                       │                                                  ├── C2 (47 µF)
+                                                       │                                                  ├── U3 Mini MicroSD (3V3)
+                                                       │                                                  └── J_LCD (VCC 3V3)
+                                                       ├──► C1 (1000 µF bulk buffer)
+                                                       ├──► U2 MAX98357A VIN
+                                                       └──► J_LED +5V (WS2812B Ring + Tower)
+```
+
+### Key Electrical Protections & Jumpers
+1. **Back-Feed Isolation (`D1` `SB240` + `JP_D1`)**: Keep `D1` installed and `JP_D1` **open**. `D1` blocks external 5V at `J_PWR` from back-feeding into a PC over USB-C during flashing, and its `~0.4 V` drop brings `+5V_SYS` to `~4.6 V`, giving `3.3 V` `GPIO 4` data cleaner logic-high margin for `WS2812B` LEDs.
+2. **Data Ringing Protection (`R1` `330 Ω` + `JP_R1`)**: Placed in series on `GPIO 4` $\rightarrow$ `J_LED DIN`. Leave `JP_R1` open unless your LED ring/strip already includes an inline resistor.
+3. **Dual-Rail Decoupling (`C1` + `C2`)**: `C1` (`1000 µF`) stabilizes `+5V_SYS` during peak LED + speaker bursts (`~1.5–2.5 A`); `C2` (`47 µF`) stabilizes `+3V3` for Wi-Fi TX bursts, `GC9A01`, and MicroSD reads.
+4. **Amp Gain Selection (`JP_GAIN`)**: Leave open for **`+9 dB`** default; bridge center `GAIN` to `6dB` (`+5V_SYS`) or `12dB` (`GND`) via a `1×3` pin header and `2.54 mm` shunt cap.
+
+---
+
+## 5. Audio & Speaker Architecture
+
+### Real-Time I2S Synthesis vs. MicroSD
+- **Active Default (`ENABLE_MICROSD_MODULE = 0`)**: [AudioEngine.h](NHL_Goal_Light/AudioEngine.h) runs a background FreeRTOS task on Core 0 that synthesizes multi-harmonic NHL air horns (`285/356/440 Hz`), arena buzzers (`120/360 Hz`), charge/victory arpeggio fanfares, and instant 60 ms volume chirps directly into the `MAX98357A` at `22050 Hz` 16-bit stereo I2S. No SD card or MP3 files are required.
+- **Optional MicroSD Expansion (`U3`)**: Strictly 3.3V-direct compact `1×6` Mini MicroSD module (`~17.7 × 17.6 mm`, **no `AMS1117` regulator**). Firmware currently supports SD mount verification (`ENABLE_MICROSD_MODULE 1`); MP3/WAV playback from SD is planned on the roadmap.
+
+### V3 Speaker Options
+| Option | Speaker Form Factor | Impedance / Power | Matching 3D-Printed Pedestal |
 | :--- | :--- | :--- | :--- |
-| **Microcontroller** | **ESP32-S3 DevKit** or **Seeed XIAO ESP32-C3 / S3** | ESP32-WROOM-32, NodeMCU ESP32 | ESP32-S3 recommended if adding round display later |
-| **LED Array** | **WS2812B NeoPixel Ring (16 or 24 LEDs)** | Dual ring (16 + 8), or high-density strip | 5V addressable RGB LEDs |
-| **Audio Module** | **DFRobot DFPlayer Pro (DF1201S)** | MAX98357A I2S Amplifier, DFPlayer Mini | DFPlayer Pro has built-in 128MB USB-C flash storage |
-| **Speaker** | **3W 4Ω or 8Ω miniature speaker (40mm)** | 28mm round speaker with acoustic chamber | Small form factor to fit inside printed base |
-| **Input Button** | **Tactile momentary push button (6x6mm or 12x12mm)** | Arcade mini button, capacitive touch pin | Internal pull-up to GND |
-| **Power Supply** | **5V 2A–2.4A USB-C Power Adapter & Cable** | 5V 3A supply if using dual LED rings | Peak draw during goal celebration is ~1.5A–2A |
-| **Passive Components** | 1x 1000µF 6.3V/10V Electrolytic Capacitor, 1x 330Ω–470Ω Resistor | Logic level shifter (74HCT125) optional | Capacitor on 5V rail; resistor on NeoPixel DIN line |
+| **Option A** | `45 × 31 mm` boxed eared speaker | `4Ω 3W` | `02_V3_Pedestal_Box_Speaker.stl` (Plate 2) |
+| **Option B** | `35 × 25 mm` oval cavity speaker | `4Ω 3W` | `02_V3_Pedestal_Oval_Speaker.stl` (Plate 3) |
+
+Feed the 2 speaker leads upward through the PCB's `Ø 5.0 mm` pass-through hole at `(-7.0, +3.5 mm)` and land them on the `MAX98357A` `SPK+` (Red) and `SPK-` (Black) terminals (never tie either speaker wire to `GND`).
 
 ---
 
-## 2. Microcontroller: ESP32-S3 Super Mini
+## 6. V3 3D-Printed Enclosure Summary
 
-The **ESP32-S3 Super Mini** is the selected microcontroller for this build:
-- **Form Factor**: Ultra-compact (~22.5 mm × 18 mm), easily fitting inside the base alongside the DFPlayer Pro and speaker.
-- **CPU**: Dual-Core 32-bit Xtensa LX7 @ up to 240 MHz.
-- **Storage**: 4MB / 8MB Flash with built-in USB-C interface.
-- **Display Capability**: Hardware SPI with DMA support, ideal for powering the 240×240 GC9A01 round display at full 60 FPS in Phase 3.
-
----
-
-## 3. Pinout & Wiring Specifications
-
-### ESP32-S3 Super Mini Wiring Mapping
-
-| Peripheral | Super Mini Pin | GPIO | Function / Notes |
-| :--- | :--- | :--- | :--- |
-| **WS2812B NeoPixel DIN** | `4` | `GPIO 4` | Connected via 330Ω resistor to Ring Data In |
-| **Tactile Pushbutton** | `9` | `GPIO 9` | Active-low to GND (`INPUT_PULLUP`). Cycle vol / Test horn |
-| **DFPlayer Pro RX** | `1` | `GPIO 1` | ESP32 HardwareSerial TX &rarr; DFPlayer Pro RX |
-| **DFPlayer Pro TX** | `2` | `GPIO 2` | ESP32 HardwareSerial RX &larr; DFPlayer Pro TX |
-| **[Phase 3] Round LCD SCL** | `12` | `GPIO 12` | Hardware SPI Clock (SCK / SCL) |
-| **[Phase 3] Round LCD SDA** | `11` | `GPIO 11` | Hardware SPI Data (MOSI / SDA) |
-| **[Phase 3] Round LCD CS** | `10` | `GPIO 10` | Chip Select (CS) |
-| **[Phase 3] Round LCD DC** | `7` | `GPIO 7` | Data / Command register select |
-| **[Phase 3] Round LCD RST** | `6` | `GPIO 6` | Display Hardware Reset |
-| **[Phase 3] Round LCD BLK** | `3` | `GPIO 3` | Backlight PWM control (Brightness adjustment) |
-| **Power Rails** | `5V` & `GND` | `5V` & `GND` | Common ground & 5V supply bus |
-
----
-
-### Enclosure Layout: Front Face Stadium Scoreboard Display
-
-The 3D printed base is designed to flush-mount the **1.28-inch round display (GC9A01)** onto the **front vertical face**:
-```
-           ╭─────────────────╮
-           │   CAUTION CAGE  │
-           │   ┌─────────┐   │
-           │   │RED DOME │   │  <-- WS2812B NeoPixel Beacon / Strobe
-           │   └─────────┘   │
-      ╭────┴─────────────────┴────╮
-      │   3D PRINTED BASE         │
-      │       ╭─────────╮         │
-      │       │  ROUND  │         │  <-- GC9A01 Round Display (Flush-Mounted)
-      │       │ DISPLAY │         │      (Scoreboard / Clock / Headshots)
-      │       ╰─────────╯         │
-      │   [Vol/Test]    [USB-C]   │  <-- Button & Power Port
-      ╰───────────────────────────╯
-```
-
----
-
-## 4. Power Architecture & Electrical Protection
-
-```
-                +5V USB-C In
-                     │
-      ┌──────────────┼───────────────────────────┐
-      │              │                           │
-   ┌──┴──┐        ┌──┴──┐                     ┌──┴──┐
-   │ESP32│        │Audio│                     │LEDs │
-   │ 5V  │        │DF1201S                    │ WS2812B (16-24x)
-   └──┬──┘        └──┬──┘                     └──┬──┘
-      │              │   [1000µF Cap across 5V/GND]
-      │              │                           │
-      └──────────────┴───────────────────────────┘
-                     │
-                    GND (Common Ground)
-```
-
-### Power Calculations (Peak Worst Case):
-- **ESP32 Wi-Fi TX burst**: ~350mA peak @ 3.3V (internal LDO feeds off 5V &rarr; ~250mA @ 5V).
-- **WS2812B 16-LED Ring**: 16 LEDs × 60mA (full white @ 100%) = 960mA peak. (In red beacon mode: ~350mA).
-- **DFPlayer Pro + 3W Speaker**: ~500mA–700mA peak during loud horn bursts.
-- **Total Peak Requirement**: **~1.8A to 2.0A**. A reliable 5V 2A USB wall block is required.
-
-### Best Practices:
-1. **Electrolytic Buffer Capacitor**: Place a 1000µF (or min 470µF) capacitor across 5V and GND near the LED ring to prevent brownouts when all LEDs turn on suddenly.
-2. **Data Line Protection**: Place a 330Ω to 470Ω resistor between the ESP32 GPIO and the NeoPixel `DIN` pin to eliminate signal ringing and voltage spikes.
-3. **Common Ground**: Always ensure the ESP32, LED ring, and audio board share a robust, low-impedance ground rail.
-
----
-
-## 5. Audio Options & Speaker Architecture
-
-### The Storage Question: DFPlayer vs ESP32 LittleFS
-
-Where audio files are stored depends on which audio hardware path you choose:
-
-1. **Option A: DFRobot DFPlayer Pro (DF1201S)**
-   - **Where files live**: On the DFPlayer's own 128MB onboard flash chip.
-   - **How files get there**: You plug the DFPlayer Pro's USB-C port into your computer like a USB thumb drive and drag `0001.mp3`, `0002.mp3`, etc. onto it.
-   - **How it works**: The ESP32 does *not* stream audio; it just sends lightweight UART commands (`playFileNum(1)`).
-   - **Cost**: ~$10–$14.
-
-2. **Option B: MAX98357A I2S Amplifier (Recommended Cheap & Modern Alternative)**
-   - **Where files live**: Directly inside the **ESP32-S3's onboard flash memory (`LittleFS`)**!
-   - **How files get there**: The ESP32 downloads the team's MP3 file directly from GitHub over Wi-Fi and saves it to `/littlefs/team_horn.mp3`.
-   - **How it works**: The ESP32-S3's dual-core processor decodes the MP3 file in software and streams digital audio directly via I2S to the MAX98357A amplifier.
-   - **Cost**: **~$0.80 – $1.20 on AliExpress**!
-   - **Form Factor**: Tiny breakout (~17 mm × 15 mm) that fits in the smallest base.
-
----
-
-### Speaker Requirement (Required for Both Options)
-
-Neither the DFPlayer Pro nor the MAX98357A has a built-in speaker—they are audio decoders/amplifiers. You **must connect a separate miniature speaker** to the amplifier's screw terminals or solder pads (`SPK+` / `SPK-`):
-
-| Speaker Type | Diameter / Dimensions | Impedance & Power | Sound Quality | AliExpress Cost |
-| :--- | :--- | :--- | :--- | :--- |
-| **Enclosed Cavity Speaker** *(Recommended)* | ~30 mm × 20 mm × 10 mm | 4Ω 3W or 8Ω 2W | Best bass & resonance (sounds like a real horn) | ~$0.90 – $1.50 |
-| **Round Mylar/Paper Speaker** | 28 mm, 36 mm, or 40 mm round | 4Ω 3W or 8Ω 2W | Good loudness, compact flat profile | ~$0.50 – $0.80 |
-
-> [!TIP]
-> Search AliExpress for: **"3W 4R speaker cavity"** or **"4 ohm 3W 28mm speaker"**. Enclosed cavity speakers produce significantly more volume and low-end punch inside a hollow 3D-printed plastic base.
-
----
-
-### MAX98357A I2S Wiring to ESP32-S3 Super Mini:
-
-| MAX98357A Pin | ESP32-S3 Super Mini Pin | Description |
-| :--- | :--- | :--- |
-| **VIN** | `5V` | 5V Power bus |
-| **GND** | `GND` | Ground |
-| **BCLK** | `GPIO 1` | I2S Bit Clock |
-| **LRC** (WS) | `GPIO 2` | I2S Word Select / Left-Right Clock |
-| **DIN** | `GPIO 8` | I2S Serial Data In |
-| **SD_MODE** | Unconnected | Default stereo downmix to mono |
-| **GAIN** | Unconnected (or to GND via 100k) | Default +9dB gain |
-| **+ / -** | Speaker leads | Directly to 4Ω 3W speaker |
-
----
-
-## 6. Physical 3D Printed Enclosure Notes
-
-The classic caged goal light design consists of 4 printed sections:
-
-1. **Base Housing**:
-   - Hollow cylinder with internal mounting standoffs for the ESP32 board and audio amplifier.
-   - Rear cutout for a USB-C breakout / panel-mount port.
-   - Side or bottom cutout for the volume/test button.
-   - Bottom acoustic vents or perforated speaker grille.
-2. **Reflector / LED Mount Shelf**:
-   - Internal horizontal ring platform to hold the 16/24 NeoPixel ring pointing upward into the dome.
-   - Center hollow channel allowing wires (and future display ribbon cables) to pass up to the top.
-3. **Dome (Diffuser)**:
-   - Printed in translucent red PETG or clear red resin.
-   - Bell/dome shape to scatter light smoothly from the NeoPixels.
-4. **Protective Outer Cage**:
-   - Wireframe cage styled after authentic arena goal lights.
-   - Fastens to the base with M3 hex screws or snaps into place.
+The V3 mechanical design (`CAD_V3/` and `MakerWorld/`) uses a **2-piece Lift-Off Servicing Base** with 100% support-free `.3mf` plates (`Plate_01`–`Plate_09`):
+- **Stationary Pedestal (`02_V3` Box or Oval)**: Houses the speaker, Carrier PCB `Rev 4.10` (`4× M3` stepped standoffs), centered `-90°` modular power insert (`26A` blank, `26B` USB pigtail, `26C` 8 mm DC barrel jack, `26D` USB-C slotted grommet), and left `-115°` modular button insert (`25_V3_DS316_Button_Insert` or `24` blank). A hidden `40.0 mm` rear collar window gives direct access to ESP32-S3 USB-C (`BOOT`/`RESET`) and the MicroSD card slot inside a `1.8 mm` seam-hiding waist collar.
+- **Lift-Off Upper Beacon (`01_V3`)**: Twists `-16°` CCW to lift off for bench servicing, leaving only two plug-in cables (`J_LCD` `1×7`, `J_LED` `1×3`) to disconnect.
+- **Front Port**: Accepts either an unmodified `GC9A01` 1.28" round LCD (`22_GC9A01_Rear_Retainer_Clip`) or snap-in medallions (`19_Blank`, `19B_Hockey_Lower_Puck`, `19C_Hockey_Center_Puck`).
+- **LEDs, Dome & Cage**: `10_LED_Deck` + `11_LED_Strip_Rod_Tower` bayonet-lock inside `01_V3`; Dome (`03` Fresnel or `04` Smooth) and Cage (`05`–`09` with `09` top keeper sandwich-clamp) twist-lock clockwise onto `01_V3`.

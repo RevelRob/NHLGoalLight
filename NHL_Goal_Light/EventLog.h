@@ -19,26 +19,38 @@ public:
 
     Serial.println(buf);
 
+    portENTER_CRITICAL(&logMux);
     items[head].ms = millis();
     strncpy(items[head].text, buf, sizeof(items[head].text) - 1);
     items[head].text[sizeof(items[head].text) - 1] = '\0';
 
     head = (head + 1) % MAX_EVENT_LOGS;
     if (count < MAX_EVENT_LOGS) count++;
+    portEXIT_CRITICAL(&logMux);
   }
 
   String getText() {
+    EventLogItem snapshot[MAX_EVENT_LOGS];
+    int snapCount = 0;
+    int start = 0;
+
+    portENTER_CRITICAL(&logMux);
+    snapCount = count;
+    start = (count < MAX_EVENT_LOGS) ? 0 : head;
+    for (int i = 0; i < snapCount; i++) {
+      snapshot[i] = items[(start + i) % MAX_EVENT_LOGS];
+    }
+    portEXIT_CRITICAL(&logMux);
+
     String out;
-    out.reserve(count * 64 + 128);
+    out.reserve(snapCount * 64 + 128);
     out = "=== NHL GOAL LIGHT VERBOSE LOG ===\n";
-    out += "Uptime: " + String(millis() / 1000UL) + "s | Entries: " + String(count) + "\n\n";
-    int start = (count < MAX_EVENT_LOGS) ? 0 : head;
-    for (int i = 0; i < count; i++) {
-      int idx = (start + i) % MAX_EVENT_LOGS;
-      uint32_t s = items[idx].ms / 1000UL;
+    out += "Uptime: " + String(millis() / 1000UL) + "s | Entries: " + String(snapCount) + "\n\n";
+    for (int i = 0; i < snapCount; i++) {
+      uint32_t s = snapshot[i].ms / 1000UL;
       char h[24];
       snprintf(h, sizeof(h), "[+%02u:%02u:%02u] ", (s / 3600), (s / 60) % 60, s % 60);
-      out += String(h) + String(items[idx].text) + "\n";
+      out += String(h) + String(snapshot[i].text) + "\n";
     }
     return out;
   }
@@ -47,6 +59,7 @@ private:
   EventLogItem items[MAX_EVENT_LOGS];
   int head = 0;
   int count = 0;
+  portMUX_TYPE logMux = portMUX_INITIALIZER_UNLOCKED;
 };
 
 extern EventLogManager eventLog;

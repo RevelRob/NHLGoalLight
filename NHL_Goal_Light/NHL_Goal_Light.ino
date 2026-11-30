@@ -44,7 +44,11 @@ unsigned long scheduledRestartTime = 0;
 // TV Broadcast Delay Celebration Queue
 unsigned long pendingGoalCelebrationTime = 0;
 unsigned long pendingOpponentGoalTime = 0;
+unsigned long pendingPowerPlayTime = 0;
 unsigned long pendingPeriodActionTime = 0;
+bool pendingIntermissionScheduled = false;
+unsigned long pendingIntermissionTime = 0;
+bool pendingIntermissionTarget = false;
 
 // =====================================================
 // FORWARD DECLARATIONS
@@ -56,8 +60,111 @@ void setupWebServer();
 void handleButton(unsigned long now);
 void triggerGoalCelebration();
 void triggerOpponentGoal();
+void triggerPowerPlay();
 void triggerGameWin();
 void triggerPeriodAction();
+
+// =====================================================
+// SAFE STRING & JSON HELPERS
+// =====================================================
+void safeStrCopy(char *dst, const char *src, size_t dstSize) {
+  if (!dst || dstSize == 0) return;
+  if (!src) {
+    dst[0] = '\0';
+    return;
+  }
+  strncpy(dst, src, dstSize - 1);
+  dst[dstSize - 1] = '\0';
+}
+
+String jsonEscape(const String &s) {
+  String out;
+  out.reserve(s.length() + 8);
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '\\') out += "\\\\";
+    else if (c == '"') out += "\\\"";
+    else if (c == '\n') out += "\\n";
+    else if (c == '\r') out += "\\r";
+    else if (c == '\t') out += "\\t";
+    else if ((uint8_t)c >= 0x20) out += c;
+  }
+  return out;
+}
+
+int jsonFindKey(const String &body, const char *key) {
+  String pat = String("\"") + key + "\"";
+  int search = 0;
+  while (search < (int)body.length()) {
+    int p = body.indexOf(pat, search);
+    if (p < 0) return -1;
+    // Ensure not inside an escaped string by checking colon right after optional whitespace
+    int after = p + pat.length();
+    while (after < (int)body.length() && (body[after] == ' ' || body[after] == '\t')) after++;
+    if (after < (int)body.length() && body[after] == ':') {
+      after++;
+      while (after < (int)body.length() && (body[after] == ' ' || body[after] == '\t')) after++;
+      return after;
+    }
+    search = p + pat.length();
+  }
+  return -1;
+}
+
+bool jsonExtractString(const String &body, const char *key, String &out) {
+  int valPos = jsonFindKey(body, key);
+  if (valPos < 0 || valPos >= (int)body.length() || body[valPos] != '"') return false;
+  out = "";
+  for (int i = valPos + 1; i < (int)body.length(); i++) {
+    char c = body[i];
+    if (c == '\\' && i + 1 < (int)body.length()) {
+      char n = body[i + 1];
+      if (n == '"' || n == '\\' || n == '/') out += n;
+      else if (n == 'n') out += '\n';
+      else if (n == 'r') out += '\r';
+      else if (n == 't') out += '\t';
+      else out += n;
+      i++;
+    } else if (c == '"') {
+      return true;
+    } else {
+      out += c;
+    }
+  }
+  return false;
+}
+
+bool jsonExtractInt(const String &body, const char *key, long &out) {
+  int valPos = jsonFindKey(body, key);
+  if (valPos < 0 || valPos >= (int)body.length()) return false;
+  bool neg = false;
+  if (body[valPos] == '-') {
+    neg = true;
+    valPos++;
+  }
+  if (valPos >= (int)body.length() || !isDigit(body[valPos])) return false;
+  long val = 0;
+  while (valPos < (int)body.length() && isDigit(body[valPos])) {
+    val = val * 10 + (body[valPos] - '0');
+    valPos++;
+  }
+  out = neg ? -val : val;
+  return true;
+}
+
+bool jsonExtractBool(const String &body, const char *key, bool &out) {
+  int valPos = jsonFindKey(body, key);
+  if (valPos < 0 || valPos >= (int)body.length()) return false;
+  if (body.startsWith("true", valPos)) {
+    out = true;
+    return true;
+  }
+  if (body.startsWith("false", valPos)) {
+    out = false;
+    return true;
+  }
+  return false;
+}
 
 void generateHostname(const char* name, char* out, size_t maxLen) {
   if (name == nullptr || strlen(name) == 0) {
@@ -67,7 +174,6 @@ void generateHostname(const char* name, char* out, size_t maxLen) {
     return;
   }
 
-  // Check if name begins with "NHL Goal Light" or "Goal Light"
   const char* suffix = nullptr;
   if (strncasecmp(name, "NHL Goal Light", 14) == 0) {
     const char* p = name + 14;
@@ -75,7 +181,6 @@ void generateHostname(const char* name, char* out, size_t maxLen) {
     if (*p != '\0') {
       suffix = p;
     } else {
-      // Exactly "NHL Goal Light" with no suffix -> fallback to unique MAC hash
       uint8_t mac[6];
       WiFi.macAddress(mac);
       snprintf(out, maxLen, "%s-%02x%02x", MDNS_HOSTNAME, mac[4], mac[5]);
@@ -95,7 +200,6 @@ void generateHostname(const char* name, char* out, size_t maxLen) {
   }
 
   if (suffix != nullptr) {
-    // Generate "goallight-<suffix>"
     size_t j = 0;
     const char* prefix = MDNS_HOSTNAME;
     while (prefix[j] != '\0' && j < maxLen - 1) {
@@ -119,7 +223,6 @@ void generateHostname(const char* name, char* out, size_t maxLen) {
     return;
   }
 
-  // Generic custom name (e.g. "Man Cave" -> "man-cave")
   size_t j = 0;
   for (size_t i = 0; name[i] != '\0' && j < maxLen - 1; i++) {
     char c = name[i];
@@ -138,6 +241,28 @@ void generateHostname(const char* name, char* out, size_t maxLen) {
     WiFi.macAddress(mac);
     snprintf(out, maxLen, "%s-%02x%02x", MDNS_HOSTNAME, mac[4], mac[5]);
   }
+}
+
+// =====================================================
+// CLOUD OTA PROGRESS STATE
+// =====================================================
+struct CloudOtaProgress {
+  volatile bool inProgress = false;
+  volatile int percent = 0;
+  volatile size_t bytesWritten = 0;
+  volatile size_t totalBytes = 0;
+  volatile bool success = false;
+  volatile bool failed = false;
+  char message[96] = {0};
+};
+CloudOtaProgress otaProgress;
+portMUX_TYPE otaMux = portMUX_INITIALIZER_UNLOCKED;
+String cloudOtaTargetUrl = "";
+
+void setOtaMessage(const char* msg) {
+  portENTER_CRITICAL(&otaMux);
+  safeStrCopy(otaProgress.message, msg, sizeof(otaProgress.message));
+  portEXIT_CRITICAL(&otaMux);
 }
 
 // =====================================================
@@ -169,12 +294,13 @@ void setup() {
   leds.configure(config);
   leds.setTeam(team);
 
-  // Initialise Audio
+  // Initialise Audio (Core 0 FreeRTOS worker)
   audio.begin();
   audio.setVolumeIndex(config.volume_index);
 
   // Initialise NHL API Client
   nhl.setTeam(config.primary_team);
+  nhl.setBroadcastDelay(config.broadcast_delay_sec);
 
   // Network Setup
   setupNetwork();
@@ -182,18 +308,22 @@ void setup() {
   // Web Server Routes
   setupWebServer();
 
+  // Start non-blocking Core 0 NHL polling task
+  nhl.setPaused(isApMode);
+  nhl.startBackgroundTask();
+
   Serial.println("[Boot] Setup complete. System ready.");
 }
 
 // =====================================================
-// MAIN LOOP
+// MAIN LOOP (Non-blocking Core 1)
 // =====================================================
 void loop() {
   unsigned long now = millis();
 
-  // Check for scheduled restart (e.g. after Wi-Fi settings saved)
+  // Check for scheduled restart
   if (scheduledRestartTime > 0 && now >= scheduledRestartTime) {
-    Serial.println("[System] Executing scheduled reboot to apply network settings...");
+    Serial.println("[System] Executing scheduled reboot...");
     scheduledRestartTime = 0;
     delay(100);
     ESP.restart();
@@ -213,12 +343,12 @@ void loop() {
   // 4. Update LED animations (non-blocking)
   leds.update();
 
-  // 5. Update NHL Game Clock ticker (decrements every 1s when active play is running)
+  // 5. Update NHL Game Clock ticker
   nhl.tick();
 
-  // Periodic Serial heartbeat so Serial Monitor confirms the device is running
+  // Periodic Serial heartbeat
   static unsigned long lastHeartbeat = 0;
-  if (now - lastHeartbeat >= 3000) {
+  if (now - lastHeartbeat >= 5000) {
     lastHeartbeat = now;
     Serial.printf("🏒 [NHL Goal Light] Alive! Mode: %s | Free RAM: %u bytes | IP: %s\n",
                   isApMode ? "AP (SSID: NHL-Goal-Light-Setup)" : "Station Mode",
@@ -226,6 +356,7 @@ void loop() {
                   isApMode ? "192.168.4.1" : WiFi.localIP().toString().c_str());
   }
 
+  // Execute delayed TV-sync celebrations & events
   if (pendingGoalCelebrationTime > 0 && now >= pendingGoalCelebrationTime) {
     pendingGoalCelebrationTime = 0;
     triggerGoalCelebration();
@@ -234,84 +365,110 @@ void loop() {
     pendingOpponentGoalTime = 0;
     triggerOpponentGoal();
   }
+  if (pendingPowerPlayTime > 0 && now >= pendingPowerPlayTime) {
+    pendingPowerPlayTime = 0;
+    triggerPowerPlay();
+  }
   if (pendingPeriodActionTime > 0 && now >= pendingPeriodActionTime) {
     pendingPeriodActionTime = 0;
     triggerPeriodAction();
   }
+  if (pendingIntermissionScheduled && now >= pendingIntermissionTime) {
+    pendingIntermissionScheduled = false;
+    leds.setIntermissionActive(config.alert_intermission && pendingIntermissionTarget);
+  }
 
-  // 6. If celebrating or in AP mode, skip live polling
-  if (isApMode || leds.isCelebrating()) {
+  // Pause background NHL polling while in AP mode, celebrating, or flashing OTA
+  nhl.setPaused(isApMode || leds.isCelebrating() || otaProgress.inProgress);
+
+  if (isApMode) {
     return;
   }
 
-  // 7. Check Wi-Fi reconnection if lost; if lost for > 45s, activate Captive Portal AP
+  // 6. Check Wi-Fi reconnection if lost; if lost > 45s, activate Captive Portal AP
   static unsigned long disconnectStartTime = 0;
-  if (!isApMode) {
-    if (WiFi.status() != WL_CONNECTED) {
-      if (disconnectStartTime == 0) {
-        disconnectStartTime = now;
-        Serial.println("[Network] Wi-Fi lost! Attempting auto-reconnect...");
-      }
-      if (now - disconnectStartTime > 45000) {
-        Serial.println("[Network] Reconnection timed out (45s). Activating Captive Portal Access Point...");
-        disconnectStartTime = 0;
-        isApMode = true;
-        setupNetwork();
-      }
-      return;
-    } else {
-      disconnectStartTime = 0;
+  if (WiFi.status() != WL_CONNECTED) {
+    if (disconnectStartTime == 0) {
+      disconnectStartTime = now;
+      Serial.println("[Network] Wi-Fi lost! Attempting auto-reconnect...");
     }
+    if (now - disconnectStartTime > 45000) {
+      Serial.println("[Network] Reconnection timed out (45s). Activating Captive Portal Access Point...");
+      disconnectStartTime = 0;
+      isApMode = true;
+      nhl.setPaused(true);
+      setupNetwork();
+    }
+    return;
+  } else {
+    disconnectStartTime = 0;
   }
 
-  bool opponentGoal = false;
-  bool gameWin = false;
-  bool periodStart = false;
+  // 7. Drain events produced by Core 0 nhlPollTask without blocking
+  NhlEvents ev;
+  if (nhl.takeEvents(ev)) {
+    GameStatus gs;
+    nhl.getStatusCopy(gs);
 
-  bool preferredGoal = nhl.poll(opponentGoal, gameWin, periodStart);
-
-  if (preferredGoal || (opponentGoal && config.alert_opponent_goal)) {
-    now = millis();
     unsigned long elapsedSinceGoalMs = 0;
-    if (nhl.getStatus().lastStoppageMillis > 0 && (now >= nhl.getStatus().lastStoppageMillis)) {
-      elapsedSinceGoalMs = now - nhl.getStatus().lastStoppageMillis;
+    if (gs.lastStoppageMillis > 0 && (now >= gs.lastStoppageMillis)) {
+      elapsedSinceGoalMs = now - gs.lastStoppageMillis;
       if (elapsedSinceGoalMs > 60000UL) elapsedSinceGoalMs = 0;
     }
     long remainingDelayMs = ((long)config.broadcast_delay_sec * 1000L) - (long)elapsedSinceGoalMs;
     int logSec = (remainingDelayMs > 0) ? (int)((remainingDelayMs + 500) / 1000) : 0;
 
-    if (preferredGoal) {
+    if (ev.teamGoal) {
       if (config.broadcast_delay_sec == 0 || remainingDelayMs <= 0) {
         triggerGoalCelebration();
         eventLog.log("[GOAL] Scored! (Instant)");
       } else {
         pendingGoalCelebrationTime = now + (unsigned long)remainingDelayMs;
-        Serial.printf("[Event] Goal scored! Celebration held for %ld ms (TV broadcast sync, %lu ms since whistle)...\n", remainingDelayMs, elapsedSinceGoalMs);
         eventLog.log("[GOAL] Scored! Delayed %ds for TV", logSec);
       }
-    } else {
+    }
+
+    if (ev.opponentGoal && config.alert_opponent_goal) {
       if (config.broadcast_delay_sec == 0 || remainingDelayMs <= 0) {
         triggerOpponentGoal();
         eventLog.log("[OPPONENT GOAL] Alert! (Instant)");
       } else {
         pendingOpponentGoalTime = now + (unsigned long)remainingDelayMs;
-        Serial.printf("[Event] Opponent goal! Alert held for %ld ms (TV broadcast sync, %lu ms since whistle)...\n", remainingDelayMs, elapsedSinceGoalMs);
         eventLog.log("[OPPONENT GOAL] Delayed %ds for TV", logSec);
       }
     }
-  }
 
-  if (gameWin && config.alert_game_win) {
-    triggerGameWin();
-    eventLog.log("[WIN] Final Victory Celebration!");
-  }
+    if (ev.powerPlay && config.alert_power_play) {
+      if (config.broadcast_delay_sec == 0) {
+        triggerPowerPlay();
+      } else {
+        pendingPowerPlayTime = now + ((unsigned long)config.broadcast_delay_sec * 1000UL);
+        eventLog.log("[POWER PLAY] Delayed %ds for TV", config.broadcast_delay_sec);
+      }
+    }
 
-  if (periodStart && config.alert_period_buzzer) {
-    if (config.broadcast_delay_sec == 0) {
-      triggerPeriodAction();
-    } else {
-      pendingPeriodActionTime = millis() + ((unsigned long)config.broadcast_delay_sec * 1000UL);
-      eventLog.log("[PERIOD] Buzzer delayed %ds for TV", config.broadcast_delay_sec);
+    if (ev.gameWin && config.alert_game_win) {
+      triggerGameWin();
+      eventLog.log("[WIN] Final Victory Celebration!");
+    }
+
+    if (ev.periodStart && config.alert_period_buzzer) {
+      if (config.broadcast_delay_sec == 0) {
+        triggerPeriodAction();
+      } else {
+        pendingPeriodActionTime = now + ((unsigned long)config.broadcast_delay_sec * 1000UL);
+        eventLog.log("[PERIOD] Buzzer delayed %ds for TV", config.broadcast_delay_sec);
+      }
+    }
+
+    if (ev.intermissionChanged) {
+      if (config.broadcast_delay_sec == 0) {
+        leds.setIntermissionActive(config.alert_intermission && ev.inIntermission);
+      } else {
+        pendingIntermissionTarget = ev.inIntermission;
+        pendingIntermissionTime = now + ((unsigned long)config.broadcast_delay_sec * 1000UL);
+        pendingIntermissionScheduled = true;
+      }
     }
   }
 }
@@ -322,8 +479,11 @@ void loop() {
 void triggerGoalCelebration() {
   Serial.println("[Event] GOAL CELEBRATION TRIGGERED!");
 
+  uint32_t durMs = (uint32_t)config.celebration_sec * 1000UL;
+  if (durMs < 1000) durMs = 12000;
+
   if (config.hw_speaker_enabled) {
-    audio.play(TRACK_GOAL_HORN);
+    audio.play(TRACK_GOAL_HORN, durMs);
   }
 
   if (config.hw_lights_enabled) {
@@ -336,14 +496,27 @@ void triggerGoalCelebration() {
       case 4: mode = LED_HEARTBEAT; break;
       default: mode = LED_BEACON_GOAL; break;
     }
-    leds.setMode(mode, config.celebration_sec * 1000UL);
+    leds.setMode(mode, durMs);
   }
 }
 
 void triggerOpponentGoal() {
   Serial.println("[Event] Opponent Goal Alert.");
+  if (config.hw_speaker_enabled && config.alert_opponent_sound) {
+    audio.play(TRACK_OPPONENT_BUZZ);
+  }
   if (config.hw_lights_enabled) {
     leds.setMode(LED_OPPONENT_GOAL, 3000);
+  }
+}
+
+void triggerPowerPlay() {
+  Serial.println("[Event] Power Play Alert!");
+  if (config.hw_speaker_enabled && config.alert_power_play_sound) {
+    audio.play(TRACK_GAME_START, 3500);
+  }
+  if (config.hw_lights_enabled) {
+    leds.setMode(LED_POWER_PLAY, 8000);
   }
 }
 
@@ -381,7 +554,6 @@ void triggerPeriodAction() {
 void handleButton(unsigned long now) {
   if (now < buttonLockoutUntil) return;
 
-  // Supports both external tactile button (PIN_BUTTON) and on-board Super Mini BOOT button (GPIO 0)
   bool isDown = (digitalRead(PIN_BUTTON) == LOW) || (digitalRead(0) == LOW);
 
   if (isDown && !buttonWasDown) {
@@ -393,10 +565,10 @@ void handleButton(unsigned long now) {
     buttonWasDown = false;
     unsigned long duration = now - buttonDownTime;
 
-    // Long press (> 4 seconds): reboot into AP mode and wipe invalid Wi-Fi
     if (duration > 4000) {
       Serial.println("[Button] Long press detected. Switching to AP mode & resetting Wi-Fi...");
       isApMode = true;
+      nhl.setPaused(true);
       config.wifi_ssid[0] = '\0';
       config.wifi_pass[0] = '\0';
       saveConfiguration();
@@ -404,21 +576,18 @@ void handleButton(unsigned long now) {
       return;
     }
 
-    // Debounce
     if (duration > 50) {
       pressCount++;
       lastReleaseTime = now;
     }
   }
 
-  // Multi-press evaluator (400ms timeout)
   if (pressCount > 0 && now - lastReleaseTime > 400) {
     int count = pressCount;
     pressCount = 0;
     buttonLockoutUntil = now + 300;
 
     if (count == 1) {
-      // Single press: cycle volume (if speaker enabled)
       if (config.hw_speaker_enabled) {
         uint8_t nextVol = (audio.getVolumeIndex() + 1) % 6;
         audio.setVolumeIndex(nextVol);
@@ -427,7 +596,6 @@ void handleButton(unsigned long now) {
         Serial.printf("[Button] Single press: Volume index %d\n", nextVol);
       }
     } else if (count == 2) {
-      // Double press: Test Goal Celebration
       Serial.println("[Button] Double press: Test Goal Celebration!");
       triggerGoalCelebration();
     }
@@ -441,11 +609,9 @@ void setupNetwork() {
   IPAddress apIP(192, 168, 4, 1);
   IPAddress netMsk(255, 255, 255, 0);
 
-  // Derive unique mDNS hostname from device name or MAC address
   char hostSlug[33];
   generateHostname(config.device_name, hostSlug, sizeof(hostSlug));
 
-  // Set conservative Wi-Fi TX power (11dBm) to prevent voltage drop on compact SuperMini regulator
   WiFi.setTxPower(WIFI_POWER_11dBm);
 
   if (isApMode || strlen(config.wifi_ssid) == 0) {
@@ -470,13 +636,10 @@ void setupNetwork() {
 
     leds.setMode(LED_AP_CONFIG);
 #ifdef PIN_STATUS_LED
-    digitalWrite(PIN_STATUS_LED, LOW); // Blue LED ON solid in AP mode
+    digitalWrite(PIN_STATUS_LED, LOW);
 #endif
   } else {
     Serial.printf("[Network] Connecting to Wi-Fi '%s' as '%s.local'...\n", config.wifi_ssid, hostSlug);
-    // CRITICAL: Put radio strictly into Station mode first!
-    // Do NOT run SoftAP simultaneously during initial association, as SoftAP on Channel 1
-    // prevents the ESP32 RF synthesizer from locking onto home APs on other channels.
     WiFi.disconnect(true);
     delay(100);
     WiFi.mode(WIFI_STA);
@@ -488,7 +651,7 @@ void setupNetwork() {
       delay(250);
       Serial.print(".");
 #ifdef PIN_STATUS_LED
-      digitalWrite(PIN_STATUS_LED, !digitalRead(PIN_STATUS_LED)); // Blink while connecting
+      digitalWrite(PIN_STATUS_LED, !digitalRead(PIN_STATUS_LED));
 #endif
     }
 
@@ -497,7 +660,6 @@ void setupNetwork() {
       Serial.print("[Network] IP Address: ");
       Serial.println(WiFi.localIP());
 
-      // Synchronise system time via NTP (UTC)
       configTime(0, 0, "pool.ntp.org", "time.google.com");
 
       isApMode = false;
@@ -509,7 +671,7 @@ void setupNetwork() {
       }
       leds.returnToIdle();
 #ifdef PIN_STATUS_LED
-      digitalWrite(PIN_STATUS_LED, HIGH); // Blue LED OFF when connected online
+      digitalWrite(PIN_STATUS_LED, HIGH);
 #endif
     } else {
       Serial.printf("\n[Network] Could not connect to '%s'. Starting fallback Captive Portal (192.168.4.1)...\n", config.wifi_ssid);
@@ -527,23 +689,11 @@ void setupNetwork() {
       WiFi.scanNetworks(true);
       leds.setMode(LED_AP_CONFIG);
 #ifdef PIN_STATUS_LED
-      digitalWrite(PIN_STATUS_LED, LOW); // Blue LED ON solid in AP mode
+      digitalWrite(PIN_STATUS_LED, LOW);
 #endif
     }
   }
 }
-
-struct CloudOtaProgress {
-  volatile bool inProgress = false;
-  volatile int percent = 0;
-  volatile size_t bytesWritten = 0;
-  volatile size_t totalBytes = 0;
-  volatile bool success = false;
-  volatile bool failed = false;
-  String message = "";
-};
-CloudOtaProgress otaProgress;
-String cloudOtaTargetUrl = "";
 
 bool performCloudOta(const String &url) {
   otaProgress.inProgress = true;
@@ -552,7 +702,7 @@ bool performCloudOta(const String &url) {
   otaProgress.totalBytes = 0;
   otaProgress.success = false;
   otaProgress.failed = false;
-  otaProgress.message = "Connecting to firmware server...";
+  setOtaMessage("Connecting to firmware server...");
 
   Serial.printf("[Cloud-OTA] Connecting to: %s\n", url.c_str());
   WiFiClientSecure client;
@@ -565,7 +715,7 @@ bool performCloudOta(const String &url) {
   if (!http.begin(client, url)) {
     otaProgress.failed = true;
     otaProgress.inProgress = false;
-    otaProgress.message = "HTTP begin failed";
+    setOtaMessage("HTTP begin failed");
     Serial.println("[Cloud-OTA] HTTP begin failed.");
     return false;
   }
@@ -575,7 +725,9 @@ bool performCloudOta(const String &url) {
   if (httpCode != HTTP_CODE_OK) {
     otaProgress.failed = true;
     otaProgress.inProgress = false;
-    otaProgress.message = "HTTP error " + String(httpCode);
+    char msgBuf[48];
+    snprintf(msgBuf, sizeof(msgBuf), "HTTP error %d", httpCode);
+    setOtaMessage(msgBuf);
     Serial.printf("[Cloud-OTA] HTTP GET returned: %d\n", httpCode);
     http.end();
     return false;
@@ -585,19 +737,19 @@ bool performCloudOta(const String &url) {
   if (contentLength <= 0) {
     otaProgress.failed = true;
     otaProgress.inProgress = false;
-    otaProgress.message = "Invalid binary size";
+    setOtaMessage("Invalid binary size");
     Serial.printf("[Cloud-OTA] Invalid binary size: %d\n", contentLength);
     http.end();
     return false;
   }
 
   otaProgress.totalBytes = contentLength;
-  otaProgress.message = "Flashing partition...";
+  setOtaMessage("Flashing partition...");
   Serial.printf("[Cloud-OTA] Binary size: %d bytes. Flashing partition...\n", contentLength);
   if (!Update.begin(contentLength)) {
     otaProgress.failed = true;
     otaProgress.inProgress = false;
-    otaProgress.message = "Not enough OTA partition space";
+    setOtaMessage("Not enough OTA partition space");
     Serial.println("[Cloud-OTA] Not enough space for OTA.");
     Update.printError(Serial);
     http.end();
@@ -624,13 +776,13 @@ bool performCloudOta(const String &url) {
       if (millis() - lastActivity > 15000) {
         otaProgress.failed = true;
         otaProgress.inProgress = false;
-        otaProgress.message = "Stream timeout after 15s";
+        setOtaMessage("Stream timeout after 15s");
         Serial.println("[Cloud-OTA] Stream timeout.");
         Update.abort();
         http.end();
         return false;
       }
-      delay(1);
+      vTaskDelay(pdMS_TO_TICKS(1));
     }
     yield();
   }
@@ -638,7 +790,7 @@ bool performCloudOta(const String &url) {
   if (written != (size_t)contentLength) {
     otaProgress.failed = true;
     otaProgress.inProgress = false;
-    otaProgress.message = "Download size mismatch";
+    setOtaMessage("Download size mismatch");
     Serial.printf("[Cloud-OTA] Stream write mismatch: %u / %d\n", (unsigned int)written, contentLength);
     Update.printError(Serial);
     http.end();
@@ -648,7 +800,7 @@ bool performCloudOta(const String &url) {
   if (!Update.end(true)) {
     otaProgress.failed = true;
     otaProgress.inProgress = false;
-    otaProgress.message = "Update verification failed";
+    setOtaMessage("Update verification failed");
     Serial.println("[Cloud-OTA] Update.end() failed.");
     Update.printError(Serial);
     http.end();
@@ -658,7 +810,7 @@ bool performCloudOta(const String &url) {
   otaProgress.percent = 100;
   otaProgress.success = true;
   otaProgress.inProgress = false;
-  otaProgress.message = "Flash complete! Rebooting...";
+  setOtaMessage("Flash complete! Rebooting...");
   Serial.println("[Cloud-OTA] Flash successful! Rebooting in 1.5s...");
   http.end();
   delay(1500);
@@ -672,16 +824,16 @@ void cloudOtaTask(void *pv) {
 }
 
 void setupWebServer() {
-
-  // Main page - Disable caching so browsers never serve stale HTML or version strings
+  // Main page (gzipped PROGMEM HTML)
   server.on("/", []() {
     server.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     server.sendHeader("Pragma", "no-cache");
     server.sendHeader("Expires", "0");
-    server.send_P(200, "text/html", INDEX_HTML);
+    server.sendHeader("Content-Encoding", "gzip");
+    server.send_P(200, "text/html; charset=utf-8", (const char*)INDEX_HTML_GZ, INDEX_HTML_GZ_LEN);
   });
 
-  // Static: App Icons for iOS & Android (GET and HEAD supported)
+  // Static: App Icons for iOS & Android
   auto sendAppIcon = []() {
     server.sendHeader("Cache-Control", "public, max-age=604800");
     server.send_P(200, "image/png", (const char*)ICON_192_PNG, sizeof(ICON_192_PNG));
@@ -695,7 +847,7 @@ void setupWebServer() {
   server.on("/apple-touch-icon-120x120-precomposed.png", sendAppIcon);
   server.on("/favicon.ico", sendAppIcon);
 
-  // Web App Manifest for PWA / Add to Home Screen
+  // Web App Manifest for PWA
   server.on("/manifest.json", []() {
     server.sendHeader("Cache-Control", "public, max-age=86400");
     server.send_P(200, "application/manifest+json", PWA_MANIFEST_JSON);
@@ -722,10 +874,7 @@ void setupWebServer() {
       if (ssid.length() == 0) continue;
 
       if (added > 0) json += ",";
-      ssid.replace("\\", "\\\\");
-      ssid.replace("\"", "\\\"");
-
-      json += "{\"ssid\":\"" + ssid + "\",";
+      json += "{\"ssid\":\"" + jsonEscape(ssid) + "\",";
       json += "\"rssi\":" + String(WiFi.RSSI(i)) + ",";
       json += "\"secure\":" + String(WiFi.encryptionType(i) != WIFI_AUTH_OPEN ? "true" : "false") + "}";
       added++;
@@ -734,7 +883,7 @@ void setupWebServer() {
     server.send(200, "application/json", json);
   });
 
-  // REST API: Wi-Fi Scanner (POST - trigger fresh scan)
+  // REST API: Wi-Fi Scanner (POST)
   server.on("/api/scan", HTTP_POST, []() {
     WiFi.scanDelete();
     WiFi.scanNetworks(true);
@@ -744,14 +893,24 @@ void setupWebServer() {
   // REST API: Config GET
   server.on("/api/config", HTTP_GET, []() {
     String json = "{";
-    json += "\"deviceName\":\"" + String(config.device_name) + "\",";
-    json += "\"team\":\"" + String(config.primary_team) + "\",";
+    json += "\"deviceName\":\"" + jsonEscape(String(config.device_name)) + "\",";
+    json += "\"team\":\"" + jsonEscape(String(config.primary_team)) + "\",";
     json += "\"hwLights\":" + String(config.hw_lights_enabled ? "true" : "false") + ",";
     json += "\"hwSpeaker\":" + String(config.hw_speaker_enabled ? "true" : "false") + ",";
     json += "\"hwDisplay\":" + String(config.hw_display_enabled ? "true" : "false") + ",";
     json += "\"numLeds\":" + String(config.num_leds) + ",";
     json += "\"ledLayout\":" + String(config.led_layout) + ",";
+    json += "\"ringLeds\":" + String(config.ring_leds) + ",";
+    json += "\"stripLeds\":" + String(config.strip_leds) + ",";
+    json += "\"spiralLeds\":" + String(config.spiral_leds) + ",";
+    json += "\"spiralTurns\":" + String(config.spiral_turns) + ",";
+    json += "\"ringFirst\":" + String(config.led_ring_first ? "true" : "false") + ",";
+    json += "\"ringOffset\":" + String(config.led_ring_offset) + ",";
     json += "\"ledReverse\":" + String(config.led_reverse ? "true" : "false") + ",";
+    json += "\"stripOffset\":" + String(config.led_strip_offset) + ",";
+    json += "\"stripReverse\":" + String(config.led_strip_reverse ? "true" : "false") + ",";
+    json += "\"stripSerpentine\":" + String(config.led_strip_serpentine ? "true" : "false") + ",";
+    json += "\"verticalFlip\":" + String(config.led_vertical_flip ? "true" : "false") + ",";
     json += "\"idleEffect\":" + String(config.idle_effect) + ",";
     json += "\"brightness\":" + String(config.brightness) + ",";
     json += "\"volume\":" + String(config.volume_index) + ",";
@@ -768,226 +927,224 @@ void setupWebServer() {
     json += "\"alertWin\":" + String(config.alert_game_win ? "true" : "false") + ",";
     json += "\"alertWinSound\":" + String(config.alert_game_win_sound ? "true" : "false") + ",";
     json += "\"broadcastDelay\":" + String(config.broadcast_delay_sec) + ",";
-    json += "\"ssid\":\"" + String(config.wifi_ssid) + "\",";
-    json += "\"apPass\":\"" + String(config.ap_password) + "\"";
+    json += "\"ssid\":\"" + jsonEscape(String(config.wifi_ssid)) + "\",";
+    json += "\"apPass\":\"" + jsonEscape(String(config.ap_password)) + "\"";
     json += "}";
     server.send(200, "application/json", json);
   });
 
   // REST API: Config POST
   server.on("/api/config", HTTP_POST, []() {
-    if (server.hasArg("plain")) {
-      String body = server.arg("plain");
-      bool wifiConfigured = false;
+    if (!server.hasArg("plain")) {
+      server.send(400, "text/plain", "Bad Request");
+      return;
+    }
+    String body = server.arg("plain");
+    bool wifiConfigured = false;
+    String sVal;
+    long iVal;
+    bool bVal;
 
-      // Device Name
-      int dPos = body.indexOf("\"deviceName\":\"");
-      if (dPos >= 0) {
-        String dn = body.substring(dPos + 14, body.indexOf("\"", dPos + 14));
-        dn.trim();
-        if (dn.length() > 0) {
-          strncpy(config.device_name, dn.c_str(), sizeof(config.device_name));
-        }
-      }
+    if (jsonExtractString(body, "deviceName", sVal)) {
+      sVal.trim();
+      if (sVal.length() > 0) safeStrCopy(config.device_name, sVal.c_str(), sizeof(config.device_name));
+    }
 
-      // Favourite Team
-      int teamPos = body.indexOf("\"team\":\"");
-      if (teamPos >= 0) {
-        String t = body.substring(teamPos + 8, body.indexOf("\"", teamPos + 8));
-        strncpy(config.primary_team, t.c_str(), sizeof(config.primary_team));
-        const TeamData* team = findTeam(config.primary_team);
-        leds.setTeam(team);
+    if (jsonExtractString(body, "team", sVal) && sVal.length() > 0) {
+      if (strcmp(config.primary_team, sVal.c_str()) != 0) {
+        safeStrCopy(config.primary_team, sVal.c_str(), sizeof(config.primary_team));
+        leds.setTeam(findTeam(config.primary_team));
         nhl.setTeam(config.primary_team);
       }
-
-      // Hardware Flags
-      if (body.indexOf("\"hwLights\":") >= 0) {
-        config.hw_lights_enabled = (body.indexOf("\"hwLights\":true") >= 0);
-      }
-      if (body.indexOf("\"hwSpeaker\":") >= 0) {
-        config.hw_speaker_enabled = (body.indexOf("\"hwSpeaker\":true") >= 0);
-      }
-      if (body.indexOf("\"hwDisplay\":") >= 0) {
-        config.hw_display_enabled = (body.indexOf("\"hwDisplay\":true") >= 0);
-      }
-
-      // LED Geometry
-      int nlPos = body.indexOf("\"numLeds\":");
-      if (nlPos >= 0) {
-        config.num_leds = (uint16_t)body.substring(nlPos + 10).toInt();
-      }
-
-      int layPos = body.indexOf("\"ledLayout\":");
-      if (layPos >= 0) {
-        config.led_layout = (uint8_t)body.substring(layPos + 12).toInt();
-      }
-
-      if (body.indexOf("\"ledReverse\":") >= 0) {
-        config.led_reverse = (body.indexOf("\"ledReverse\":true") >= 0);
-      }
-
-      int iePos = body.indexOf("\"idleEffect\":");
-      if (iePos >= 0) {
-        config.idle_effect = (uint8_t)body.substring(iePos + 13).toInt();
-      }
-
-      // Brightness & Volume
-      int bPos = body.indexOf("\"brightness\":");
-      if (bPos >= 0) {
-        config.brightness = body.substring(bPos + 13).toInt();
-        leds.setBrightness(config.brightness);
-      }
-
-      int vPos = body.indexOf("\"volume\":");
-      if (vPos >= 0) {
-        config.volume_index = body.substring(vPos + 9).toInt();
-        audio.setVolumeIndex(config.volume_index);
-      }
-
-      int hPos = body.indexOf("\"hornDuration\":");
-      if (hPos >= 0) {
-        config.celebration_sec = body.substring(hPos + 15).toInt();
-      }
-
-      int ePos = body.indexOf("\"effectStyle\":");
-      if (ePos >= 0) {
-        config.effect_style = body.substring(ePos + 14).toInt();
-      }
-
-      if (body.indexOf("\"goalClassicRed\":") >= 0) {
-        config.goal_classic_red = (body.indexOf("\"goalClassicRed\":true") >= 0);
-      }
-
-      // Event Toggles & Options
-      if (body.indexOf("\"alertOpponent\":") >= 0) {
-        config.alert_opponent_goal = (body.indexOf("\"alertOpponent\":true") >= 0);
-      }
-      if (body.indexOf("\"alertOpponentSound\":") >= 0) {
-        config.alert_opponent_sound = (body.indexOf("\"alertOpponentSound\":true") >= 0);
-      }
-      if (body.indexOf("\"alertPowerPlay\":") >= 0) {
-        config.alert_power_play = (body.indexOf("\"alertPowerPlay\":true") >= 0);
-      }
-      if (body.indexOf("\"alertPowerPlaySound\":") >= 0) {
-        config.alert_power_play_sound = (body.indexOf("\"alertPowerPlaySound\":true") >= 0);
-      }
-      if (body.indexOf("\"alertBuzzer\":") >= 0) {
-        config.alert_period_buzzer = (body.indexOf("\"alertBuzzer\":true") >= 0);
-      }
-      if (body.indexOf("\"alertBuzzerSound\":") >= 0) {
-        config.alert_period_buzzer_sound = (body.indexOf("\"alertBuzzerSound\":true") >= 0);
-      }
-      if (body.indexOf("\"alertIntermission\":") >= 0) {
-        config.alert_intermission = (body.indexOf("\"alertIntermission\":true") >= 0);
-      }
-      if (body.indexOf("\"alertWin\":") >= 0) {
-        config.alert_game_win = (body.indexOf("\"alertWin\":true") >= 0);
-      }
-      if (body.indexOf("\"alertWinSound\":") >= 0) {
-        config.alert_game_win_sound = (body.indexOf("\"alertWinSound\":true") >= 0);
-      }
-
-      // TV Broadcast Delay
-      int bdPos = body.indexOf("\"broadcastDelay\":");
-      if (bdPos >= 0) {
-        config.broadcast_delay_sec = (uint16_t)body.substring(bdPos + 17).toInt();
-        nhl.setBroadcastDelay(config.broadcast_delay_sec);
-      }
-
-      // Wi-Fi Credentials
-      int sPos = body.indexOf("\"ssid\":\"");
-      if (sPos >= 0) {
-        String s = body.substring(sPos + 8, body.indexOf("\"", sPos + 8));
-        s.trim();
-        if (s.length() > 0) {
-          if (strcmp(config.wifi_ssid, s.c_str()) != 0) {
-            wifiConfigured = true;
-          }
-          strncpy(config.wifi_ssid, s.c_str(), sizeof(config.wifi_ssid));
-        }
-      }
-
-      int pPos = body.indexOf("\"pass\":\"");
-      if (pPos >= 0) {
-        String p = body.substring(pPos + 8, body.indexOf("\"", pPos + 8));
-        if (p.length() > 0) {
-          if (strcmp(config.wifi_pass, p.c_str()) != 0) {
-            wifiConfigured = true;
-          }
-          strncpy(config.wifi_pass, p.c_str(), sizeof(config.wifi_pass));
-        }
-      }
-
-      int apPos = body.indexOf("\"apPass\":\"");
-      if (apPos >= 0) {
-        String ap = body.substring(apPos + 10, body.indexOf("\"", apPos + 10));
-        ap.trim();
-        strncpy(config.ap_password, ap.c_str(), sizeof(config.ap_password));
-      }
-
-      Serial.printf("[Config-POST] Wi-Fi SSID: '%s', Pass len: %d, Device: '%s', Team: '%s', Red: %d\n",
-                    config.wifi_ssid, strlen(config.wifi_pass), config.device_name, config.primary_team, config.goal_classic_red);
-
-      // Apply runtime configuration
-      leds.configure(config);
-      saveConfiguration();
-
-      bool shouldRestart = (isApMode && strlen(config.wifi_ssid) > 0) || wifiConfigured;
-      if (shouldRestart) {
-        scheduledRestartTime = millis() + 1500;
-        Serial.printf("[Config] Wi-Fi settings saved. Rebooting in 1.5s to connect to '%s'...\n", config.wifi_ssid);
-        server.send(200, "application/json", "{\"success\":true,\"restart\":true}");
-      } else {
-        server.send(200, "application/json", "{\"success\":true,\"restart\":false}");
-      }
-      return;
     }
-    server.send(400, "text/plain", "Bad Request");
+
+    if (jsonExtractBool(body, "hwLights", bVal)) config.hw_lights_enabled = bVal;
+    if (jsonExtractBool(body, "hwSpeaker", bVal)) config.hw_speaker_enabled = bVal;
+    if (jsonExtractBool(body, "hwDisplay", bVal)) config.hw_display_enabled = bVal;
+
+    if (jsonExtractInt(body, "ledLayout", iVal)) config.led_layout = (uint8_t)constrain(iVal, 0, 4);
+    if (jsonExtractInt(body, "ringLeds", iVal)) config.ring_leds = (uint16_t)constrain(iVal, 4, 120);
+    if (jsonExtractInt(body, "stripLeds", iVal)) config.strip_leds = (uint16_t)constrain(iVal, 2, 60);
+    if (jsonExtractInt(body, "spiralLeds", iVal)) config.spiral_leds = (uint16_t)constrain(iVal, 4, 240);
+    if (jsonExtractInt(body, "spiralTurns", iVal)) config.spiral_turns = (uint8_t)constrain(iVal, 1, 12);
+    if (jsonExtractBool(body, "ringFirst", bVal)) config.led_ring_first = bVal;
+    if (jsonExtractInt(body, "ringOffset", iVal)) config.led_ring_offset = (uint16_t)max(0L, iVal);
+    if (jsonExtractBool(body, "ledReverse", bVal)) config.led_reverse = bVal;
+    if (jsonExtractInt(body, "stripOffset", iVal)) config.led_strip_offset = (uint8_t)(iVal & 0x03);
+    if (jsonExtractBool(body, "stripReverse", bVal)) config.led_strip_reverse = bVal;
+    if (jsonExtractBool(body, "stripSerpentine", bVal)) config.led_strip_serpentine = bVal;
+    if (jsonExtractBool(body, "verticalFlip", bVal)) config.led_vertical_flip = bVal;
+    if (jsonExtractInt(body, "idleEffect", iVal)) config.idle_effect = (uint8_t)constrain(iVal, 0, 4);
+
+    if (jsonExtractInt(body, "brightness", iVal)) config.brightness = (uint8_t)constrain(iVal, 5, 255);
+    if (jsonExtractInt(body, "volume", iVal)) {
+      config.volume_index = (uint8_t)constrain(iVal, 0, 5);
+      audio.setVolumeIndex(config.volume_index);
+    }
+    if (jsonExtractInt(body, "hornDuration", iVal)) config.celebration_sec = (uint8_t)constrain(iVal, 5, 30);
+    if (jsonExtractInt(body, "effectStyle", iVal)) config.effect_style = (uint8_t)constrain(iVal, 0, 4);
+    if (jsonExtractBool(body, "goalClassicRed", bVal)) config.goal_classic_red = bVal;
+
+    if (jsonExtractBool(body, "alertOpponent", bVal)) config.alert_opponent_goal = bVal;
+    if (jsonExtractBool(body, "alertOpponentSound", bVal)) config.alert_opponent_sound = bVal;
+    if (jsonExtractBool(body, "alertPowerPlay", bVal)) config.alert_power_play = bVal;
+    if (jsonExtractBool(body, "alertPowerPlaySound", bVal)) config.alert_power_play_sound = bVal;
+    if (jsonExtractBool(body, "alertBuzzer", bVal)) config.alert_period_buzzer = bVal;
+    if (jsonExtractBool(body, "alertBuzzerSound", bVal)) config.alert_period_buzzer_sound = bVal;
+    if (jsonExtractBool(body, "alertIntermission", bVal)) config.alert_intermission = bVal;
+    if (jsonExtractBool(body, "alertWin", bVal)) config.alert_game_win = bVal;
+    if (jsonExtractBool(body, "alertWinSound", bVal)) config.alert_game_win_sound = bVal;
+
+    if (jsonExtractInt(body, "broadcastDelay", iVal)) {
+      config.broadcast_delay_sec = (uint16_t)constrain(iVal, 0, 180);
+      nhl.setBroadcastDelay(config.broadcast_delay_sec);
+    }
+
+    if (jsonExtractString(body, "ssid", sVal)) {
+      sVal.trim();
+      if (sVal.length() > 0) {
+        if (strcmp(config.wifi_ssid, sVal.c_str()) != 0) {
+          wifiConfigured = true;
+        }
+        safeStrCopy(config.wifi_ssid, sVal.c_str(), sizeof(config.wifi_ssid));
+      }
+    }
+
+    if (jsonExtractString(body, "pass", sVal)) {
+      if (sVal.length() > 0) {
+        if (strcmp(config.wifi_pass, sVal.c_str()) != 0) {
+          wifiConfigured = true;
+        }
+        safeStrCopy(config.wifi_pass, sVal.c_str(), sizeof(config.wifi_pass));
+      }
+    }
+
+    if (jsonExtractString(body, "apPass", sVal)) {
+      sVal.trim();
+      safeStrCopy(config.ap_password, sVal.c_str(), sizeof(config.ap_password));
+    }
+
+    clampGeometryConfig(config);
+
+    // Sync live intermission state immediately with updated toggle
+    GameStatus gs;
+    nhl.getStatusCopy(gs);
+    leds.setIntermissionActive(config.alert_intermission && gs.inIntermission);
+
+    // Exit alignment preview mode if active and apply saved geometry
+    if (leds.getMode() == LED_ALIGN_TEST) {
+      leds.setAlignmentMode(false);
+    }
+    leds.configure(config);
+    saveConfiguration();
+
+    bool shouldRestart = (isApMode && strlen(config.wifi_ssid) > 0) || wifiConfigured;
+    if (shouldRestart) {
+      scheduledRestartTime = millis() + 1500;
+      Serial.printf("[Config] Wi-Fi settings saved. Rebooting in 1.5s to connect to '%s'...\n", config.wifi_ssid);
+      server.send(200, "application/json", "{\"success\":true,\"restart\":true}");
+    } else {
+      server.send(200, "application/json", "{\"success\":true,\"restart\":false}");
+    }
   });
 
-  // REST API: Quick Levels Live Adjustment (Brightness & Volume with Chirp, Broadcast Delay)
+  // REST API: Quick Levels & Team Instant Adjustment (with fixed NVS open/close!)
   server.on("/api/quick-set", HTTP_POST, []() {
-    if (server.hasArg("plain")) {
-      String body = server.arg("plain");
-      int bPos = body.indexOf("\"brightness\":");
-      if (bPos >= 0) {
-        int b = body.substring(bPos + 13).toInt();
-        if (b >= 5 && b <= 255) {
-          config.brightness = (uint8_t)b;
-          leds.setBrightness(config.brightness);
-          prefs.putUChar("bright", config.brightness);
-        }
-      }
-
-      int vPos = body.indexOf("\"volume\":");
-      if (vPos >= 0) {
-        int v = body.substring(vPos + 9).toInt();
-        if (v >= 0 && v <= 5) {
-          config.volume_index = (uint8_t)v;
-          audio.setVolumeIndex(config.volume_index);
-          prefs.putUChar("vol", config.volume_index);
-        }
-      }
-
-      int bdPos = body.indexOf("\"broadcastDelay\":");
-      if (bdPos >= 0) {
-        int bd = body.substring(bdPos + 17).toInt();
-        if (bd >= 0 && bd <= 180) {
-          config.broadcast_delay_sec = (uint16_t)bd;
-          nhl.setBroadcastDelay(config.broadcast_delay_sec);
-          prefs.putUShort("b_delay", config.broadcast_delay_sec);
-          eventLog.log("[USER] Delay set to %ds", config.broadcast_delay_sec);
-        }
-      }
-
-      if (body.indexOf("\"chirp\":true") >= 0 && config.hw_speaker_enabled) {
-        audio.playChirp();
-      }
-
-      server.send(200, "application/json", "{\"success\":true}");
+    if (!server.hasArg("plain")) {
+      server.send(400, "text/plain", "Bad Request");
       return;
     }
-    server.send(400, "text/plain", "Bad Request");
+    String body = server.arg("plain");
+    long iVal;
+    String sVal;
+    bool bVal;
+
+    prefs.begin("goallight", false);
+
+    if (jsonExtractInt(body, "brightness", iVal)) {
+      config.brightness = (uint8_t)constrain(iVal, 5, 255);
+      leds.setBrightness(config.brightness);
+      prefs.putUChar("bright", config.brightness);
+    }
+
+    if (jsonExtractInt(body, "volume", iVal)) {
+      config.volume_index = (uint8_t)constrain(iVal, 0, 5);
+      audio.setVolumeIndex(config.volume_index);
+      prefs.putUChar("vol", config.volume_index);
+    }
+
+    if (jsonExtractInt(body, "broadcastDelay", iVal)) {
+      config.broadcast_delay_sec = (uint16_t)constrain(iVal, 0, 180);
+      nhl.setBroadcastDelay(config.broadcast_delay_sec);
+      prefs.putUShort("b_delay", config.broadcast_delay_sec);
+      eventLog.log("[USER] Delay set to %ds", config.broadcast_delay_sec);
+    }
+
+    if (jsonExtractString(body, "team", sVal) && sVal.length() > 0) {
+      if (strcmp(config.primary_team, sVal.c_str()) != 0) {
+        safeStrCopy(config.primary_team, sVal.c_str(), sizeof(config.primary_team));
+        leds.setTeam(findTeam(config.primary_team));
+        nhl.setTeam(config.primary_team);
+        prefs.putString("team", config.primary_team);
+        eventLog.log("[USER] Team switched to %s", config.primary_team);
+      }
+    }
+
+    prefs.end();
+
+    if (jsonExtractBool(body, "chirp", bVal) && bVal && config.hw_speaker_enabled) {
+      audio.playChirp();
+    }
+
+    server.send(200, "application/json", "{\"success\":true}");
+  });
+
+  // REST API: Live Visual LED Alignment Test & Preview
+  server.on("/api/led-align", HTTP_POST, []() {
+    if (!server.hasArg("plain")) {
+      server.send(400, "text/plain", "Bad Request");
+      return;
+    }
+    String body = server.arg("plain");
+    bool active = true;
+    long subMode = 0;
+    long iVal;
+    bool bVal;
+
+    jsonExtractBool(body, "active", active);
+    if (jsonExtractInt(body, "subMode", iVal)) subMode = constrain(iVal, 0, 2);
+
+    if (!active) {
+      leds.configure(config);
+      leds.setAlignmentMode(false);
+      server.send(200, "application/json", "{\"success\":true,\"active\":false}");
+      return;
+    }
+
+    SystemConfig preview = config;
+    if (jsonExtractInt(body, "ledLayout", iVal)) preview.led_layout = (uint8_t)constrain(iVal, 0, 4);
+    if (jsonExtractInt(body, "ringLeds", iVal)) preview.ring_leds = (uint16_t)constrain(iVal, 4, 120);
+    if (jsonExtractInt(body, "stripLeds", iVal)) preview.strip_leds = (uint16_t)constrain(iVal, 2, 60);
+    if (jsonExtractInt(body, "spiralLeds", iVal)) preview.spiral_leds = (uint16_t)constrain(iVal, 4, 240);
+    if (jsonExtractInt(body, "spiralTurns", iVal)) preview.spiral_turns = (uint8_t)constrain(iVal, 1, 12);
+    if (jsonExtractBool(body, "ringFirst", bVal)) preview.led_ring_first = bVal;
+    if (jsonExtractInt(body, "ringOffset", iVal)) preview.led_ring_offset = (uint16_t)max(0L, iVal);
+    if (jsonExtractBool(body, "ledReverse", bVal)) preview.led_reverse = bVal;
+    if (jsonExtractInt(body, "stripOffset", iVal)) preview.led_strip_offset = (uint8_t)(iVal & 0x03);
+    if (jsonExtractBool(body, "stripReverse", bVal)) preview.led_strip_reverse = bVal;
+    if (jsonExtractBool(body, "stripSerpentine", bVal)) preview.led_strip_serpentine = bVal;
+    if (jsonExtractBool(body, "verticalFlip", bVal)) preview.led_vertical_flip = bVal;
+    clampGeometryConfig(preview);
+
+    leds.previewGeometry(preview);
+    leds.setAlignmentMode(true, (uint8_t)subMode);
+    server.send(200, "application/json", "{\"success\":true,\"active\":true}");
+  });
+
+  // REST API: Dedicated Graceful Reboot
+  server.on("/api/reboot", HTTP_POST, []() {
+    server.send(200, "application/json", "{\"success\":true}");
+    scheduledRestartTime = millis() + 600;
   });
 
   // REST API: Verbose Diagnostics Log
@@ -995,7 +1152,7 @@ void setupWebServer() {
     server.send(200, "text/plain", eventLog.getText());
   });
 
-  // REST API: Test Celebration & Events (supports horn, light, display, event types, effect override, and stop)
+  // REST API: Test Celebration & Events
   server.on("/api/test", HTTP_POST, []() {
     bool horn = true;
     bool light = true;
@@ -1005,17 +1162,14 @@ void setupWebServer() {
 
     if (server.hasArg("plain")) {
       String body = server.arg("plain");
-      if (body.indexOf("\"horn\":false") >= 0) horn = false;
-      if (body.indexOf("\"light\":false") >= 0) light = false;
-      if (body.indexOf("\"display\":false") >= 0) display = false;
-      int evPos = body.indexOf("\"event\":\"");
-      if (evPos >= 0) {
-        eventType = body.substring(evPos + 9, body.indexOf("\"", evPos + 9));
-      }
-      int effPos = body.indexOf("\"effect\":");
-      if (effPos >= 0) {
-        effect = (uint8_t)body.substring(effPos + 9).toInt();
-      }
+      bool bVal;
+      long iVal;
+      String sVal;
+      if (jsonExtractBool(body, "horn", bVal)) horn = bVal;
+      if (jsonExtractBool(body, "light", bVal)) light = bVal;
+      if (jsonExtractBool(body, "display", bVal)) display = bVal;
+      if (jsonExtractString(body, "event", sVal)) eventType = sVal;
+      if (jsonExtractInt(body, "effect", iVal)) effect = (uint8_t)constrain(iVal, 0, 4);
     }
 
     if (eventType == "stop") {
@@ -1027,10 +1181,10 @@ void setupWebServer() {
 
     if (eventType == "opponent") {
       if (light && config.hw_lights_enabled) leds.setMode(LED_OPPONENT_GOAL, 4000);
-      if (horn && config.hw_speaker_enabled) audio.play(TRACK_PERIOD_HORN);
+      if (horn && config.hw_speaker_enabled) audio.play(TRACK_OPPONENT_BUZZ);
     } else if (eventType == "powerplay") {
       if (light && config.hw_lights_enabled) leds.setMode(LED_POWER_PLAY, 8000);
-      if (horn && config.hw_speaker_enabled) audio.play(TRACK_GAME_START);
+      if (horn && config.hw_speaker_enabled) audio.play(TRACK_GAME_START, 3500);
     } else if (eventType == "buzzer") {
       if (light && config.hw_lights_enabled) leds.setMode(LED_STROBE_GOAL, 3000);
       if (horn && config.hw_speaker_enabled) audio.play(TRACK_PERIOD_HORN);
@@ -1038,11 +1192,12 @@ void setupWebServer() {
       if (light && config.hw_lights_enabled) leds.setMode(LED_VICTORY_RAINBOW, 20000);
       if (horn && config.hw_speaker_enabled) audio.play(TRACK_WIN_FANFARE);
     } else if (eventType == "intermission") {
-      if (light && config.hw_lights_enabled) leds.setMode(LED_IDLE_BREATHE, 10000);
+      if (light && config.hw_lights_enabled) leds.setMode(LED_INTERMISSION, 10000);
       if (horn && config.hw_speaker_enabled) audio.play(TRACK_PERIOD_HORN);
-    } else { // default goal celebration
+    } else {
+      uint32_t durMs = (uint32_t)config.celebration_sec * 1000UL;
       if (horn && config.hw_speaker_enabled) {
-        audio.play(TRACK_GOAL_HORN, config.celebration_sec * 1000UL);
+        audio.play(TRACK_GOAL_HORN, durMs);
       }
       if (light && config.hw_lights_enabled) {
         LedMode mode = LED_BEACON_GOAL;
@@ -1054,7 +1209,7 @@ void setupWebServer() {
           case 4: mode = LED_HEARTBEAT; break;
           default: mode = LED_BEACON_GOAL; break;
         }
-        leds.setMode(mode, config.celebration_sec * 1000UL);
+        leds.setMode(mode, durMs);
       }
     }
     server.send(200, "application/json", "{\"success\":true}");
@@ -1062,67 +1217,68 @@ void setupWebServer() {
 
   // REST API: Live Game & System Status
   server.on("/api/status", HTTP_GET, []() {
-    const GameStatus &gs = nhl.getStatus();
-    const UpcomingGame &up = nhl.getUpcoming();
+    GameStatus gs;
+    UpcomingGame up;
+    nhl.getStatusCopy(gs);
+    nhl.getUpcomingCopy(up);
+
     char hostSlug[33];
     generateHostname(config.device_name, hostSlug, sizeof(hostSlug));
     String json = "{";
     json += "\"system\":{";
     json += "\"connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
     json += "\"isApMode\":" + String(isApMode ? "true" : "false") + ",";
-    json += "\"hostname\":\"" + String(hostSlug) + ".local\",";
-    json += "\"deviceName\":\"" + String(config.device_name) + "\",";
-    json += "\"team\":\"" + String(config.primary_team) + "\",";
+    json += "\"hostname\":\"" + jsonEscape(String(hostSlug)) + ".local\",";
+    json += "\"deviceName\":\"" + jsonEscape(String(config.device_name)) + "\",";
+    json += "\"team\":\"" + jsonEscape(String(config.primary_team)) + "\",";
     json += "\"freeHeap\":" + String(ESP.getFreeHeap()) + ",";
     json += "\"version\":\"" + String(FIRMWARE_VERSION) + "\"";
     json += "},";
     json += "\"game\":{";
     json += "\"state\":\"" + String(gs.state == STATE_LIVE ? "LIVE" : (gs.state == STATE_FINAL ? "FINAL" : (gs.state == STATE_PREGAME ? "PREGAME" : "IDLE"))) + "\",";
-    json += "\"homeAbbrev\":\"" + gs.homeAbbrev + "\",";
-    json += "\"awayAbbrev\":\"" + gs.awayAbbrev + "\",";
+    json += "\"homeAbbrev\":\"" + jsonEscape(gs.homeAbbrev) + "\",";
+    json += "\"awayAbbrev\":\"" + jsonEscape(gs.awayAbbrev) + "\",";
     json += "\"homeScore\":" + String(gs.homeScore) + ",";
     json += "\"awayScore\":" + String(gs.awayScore) + ",";
     json += "\"period\":" + String(gs.period) + ",";
-    json += "\"timeRemaining\":\"" + gs.timeRemaining + "\",";
+    json += "\"timeRemaining\":\"" + jsonEscape(gs.timeRemaining) + "\",";
     json += "\"secondsRemaining\":" + String(gs.secondsRemaining) + ",";
     json += "\"running\":" + String(gs.clockRunning ? "true" : "false") + ",";
     json += "\"inIntermission\":" + String(gs.inIntermission ? "true" : "false") + ",";
-    json += "\"lastPlay\":\"" + gs.lastPlay + "\",";
+    json += "\"powerPlayActive\":" + String(gs.powerPlayActive ? "true" : "false") + ",";
+    json += "\"situationCode\":\"" + jsonEscape(gs.situationCode) + "\",";
+    json += "\"lastPlay\":\"" + jsonEscape(gs.lastPlay) + "\",";
     json += "\"broadcastDelay\":" + String(config.broadcast_delay_sec) + ",";
     unsigned long stopElapsed = (gs.lastStoppageMillis > 0) ? ((millis() - gs.lastStoppageMillis) / 1000UL) : 9999;
     unsigned long resumeElapsed = (gs.lastResumeMillis > 0) ? ((millis() - gs.lastResumeMillis) / 1000UL) : 9999;
     unsigned long playElapsed = (gs.lastPlayMillis > 0) ? ((millis() - gs.lastPlayMillis) / 1000UL) : 0;
-    String safeApiDate = gs.apiServerDate;
-    safeApiDate.replace("\"", "");
     json += "\"stoppageElapsed\":" + String(stopElapsed) + ",";
     json += "\"resumeElapsed\":" + String(resumeElapsed) + ",";
     json += "\"stoppageSeconds\":" + String(gs.stoppageSecondsRemaining) + ",";
     json += "\"lastPlayElapsed\":" + String(playElapsed) + ",";
     json += "\"lastPlayEpoch\":" + String(gs.lastPlayEpoch) + ",";
     json += "\"espEpoch\":" + String((unsigned long)time(nullptr)) + ",";
-    json += "\"apiDate\":\"" + safeApiDate + "\",";
+    json += "\"apiDate\":\"" + jsonEscape(gs.apiServerDate) + "\",";
     json += "\"apiAge\":" + String(gs.apiCacheAge) + ",";
     json += "\"recentPlays\":[";
     for (int i = 0; i < gs.recentPlayCount; i++) {
       if (i > 0) json += ",";
       unsigned long rElapsed = (gs.recentPlays[i].arrivalMillis > 0) ? ((millis() - gs.recentPlays[i].arrivalMillis) / 1000UL) : 0;
-      String desc = gs.recentPlays[i].desc;
-      desc.replace("\"", "'");
-      json += "{\"desc\":\"" + desc + "\",\"elapsed\":" + String(rElapsed) + "}";
+      json += "{\"desc\":\"" + jsonEscape(gs.recentPlays[i].desc) + "\",\"elapsed\":" + String(rElapsed) + "}";
     }
     json += "]";
     json += "},";
     json += "\"upcoming\":{";
     json += "\"valid\":" + String(up.valid ? "true" : "false") + ",";
     json += "\"gameId\":" + String(up.gameId) + ",";
-    json += "\"date\":\"" + up.date + "\",";
-    json += "\"timeUTC\":\"" + up.timeUTC + "\",";
-    json += "\"opponent\":\"" + up.opponent + "\",";
-    json += "\"opponentName\":\"" + up.opponentName + "\",";
+    json += "\"date\":\"" + jsonEscape(up.date) + "\",";
+    json += "\"timeUTC\":\"" + jsonEscape(up.timeUTC) + "\",";
+    json += "\"opponent\":\"" + jsonEscape(up.opponent) + "\",";
+    json += "\"opponentName\":\"" + jsonEscape(up.opponentName) + "\",";
     json += "\"isHome\":" + String(up.isHome ? "true" : "false") + ",";
-    json += "\"venue\":\"" + up.venue + "\",";
-    json += "\"broadcasts\":\"" + up.broadcasts + "\",";
-    json += "\"gameState\":\"" + up.gameState + "\"";
+    json += "\"venue\":\"" + jsonEscape(up.venue) + "\",";
+    json += "\"broadcasts\":\"" + jsonEscape(up.broadcasts) + "\",";
+    json += "\"gameState\":\"" + jsonEscape(up.gameState) + "\"";
     json += "}}";
     server.send(200, "application/json", json);
   });
@@ -1161,18 +1317,14 @@ void setupWebServer() {
     }
   });
 
-  // REST API: Cloud 1-Click OTA Initiator (Background Task)
+  // REST API: Cloud 1-Click OTA Initiator
   server.on("/api/ota-cloud", HTTP_POST, []() {
     String url = "https://revelrob.github.io/NHLGoalLight/builds/firmware.bin";
     if (server.hasArg("plain")) {
       String body = server.arg("plain");
-      int uPos = body.indexOf("\"url\"");
-      if (uPos >= 0) {
-        int httpPos = body.indexOf("http", uPos);
-        int quoteEnd = body.indexOf("\"", httpPos);
-        if (httpPos >= 0 && quoteEnd > httpPos) {
-          url = body.substring(httpPos, quoteEnd);
-        }
+      String parsedUrl;
+      if (jsonExtractString(body, "url", parsedUrl) && parsedUrl.startsWith("http")) {
+        url = parsedUrl;
       }
     }
 
@@ -1183,16 +1335,20 @@ void setupWebServer() {
     otaProgress.totalBytes = 0;
     otaProgress.success = false;
     otaProgress.failed = false;
-    otaProgress.message = "Initiating cloud OTA...";
+    setOtaMessage("Initiating cloud OTA...");
 
     server.send(200, "application/json", "{\"success\":true,\"message\":\"Cloud OTA started\"}");
 
-    // Spawn on Core 1 so WebServer stays alive and can report progress
     xTaskCreatePinnedToCore(cloudOtaTask, "CloudOtaTask", 8192, NULL, 1, NULL, 1);
   });
 
   // REST API: Real-Time OTA Progress Status
   server.on("/api/ota-status", HTTP_GET, []() {
+    char msgSnap[96];
+    portENTER_CRITICAL(&otaMux);
+    safeStrCopy(msgSnap, otaProgress.message, sizeof(msgSnap));
+    portEXIT_CRITICAL(&otaMux);
+
     String json = "{";
     json += "\"inProgress\":" + String(otaProgress.inProgress ? "true" : "false") + ",";
     json += "\"percent\":" + String(otaProgress.percent) + ",";
@@ -1200,7 +1356,7 @@ void setupWebServer() {
     json += "\"totalBytes\":" + String(otaProgress.totalBytes) + ",";
     json += "\"success\":" + String(otaProgress.success ? "true" : "false") + ",";
     json += "\"failed\":" + String(otaProgress.failed ? "true" : "false") + ",";
-    json += "\"message\":\"" + otaProgress.message + "\"";
+    json += "\"message\":\"" + jsonEscape(String(msgSnap)) + "\"";
     json += "}";
     server.send(200, "application/json", json);
   });
@@ -1228,19 +1384,29 @@ void loadConfiguration() {
   String apPass = prefs.getString("ap_pass", "");
   String team = prefs.getString("team", "TOR");
 
-  if (devName.length() > 0) strncpy(config.device_name, devName.c_str(), sizeof(config.device_name));
-  if (ssid.length() > 0) strncpy(config.wifi_ssid, ssid.c_str(), sizeof(config.wifi_ssid));
-  if (pass.length() > 0) strncpy(config.wifi_pass, pass.c_str(), sizeof(config.wifi_pass));
-  if (apPass.length() > 0) strncpy(config.ap_password, apPass.c_str(), sizeof(config.ap_password));
-  if (team.length() > 0) strncpy(config.primary_team, team.c_str(), sizeof(config.primary_team));
+  if (devName.length() > 0) safeStrCopy(config.device_name, devName.c_str(), sizeof(config.device_name));
+  if (ssid.length() > 0) safeStrCopy(config.wifi_ssid, ssid.c_str(), sizeof(config.wifi_ssid));
+  if (pass.length() > 0) safeStrCopy(config.wifi_pass, pass.c_str(), sizeof(config.wifi_pass));
+  if (apPass.length() > 0) safeStrCopy(config.ap_password, apPass.c_str(), sizeof(config.ap_password));
+  if (team.length() > 0) safeStrCopy(config.primary_team, team.c_str(), sizeof(config.primary_team));
 
   config.hw_lights_enabled = prefs.getBool("hw_light", true);
   config.hw_speaker_enabled = prefs.getBool("hw_audio", true);
   config.hw_display_enabled = prefs.getBool("hw_disp", false);
 
-  config.num_leds = prefs.getUShort("n_leds", NUM_LEDS_DEFAULT);
-  config.led_layout = prefs.getUChar("led_lay", 0);
+  config.led_layout = prefs.getUChar("led_lay", LED_LAYOUT_RING);
+  uint16_t legacyTotal = prefs.getUShort("n_leds", NUM_LEDS_DEFAULT);
+  config.ring_leds = prefs.isKey("ring_leds") ? prefs.getUShort("ring_leds", NUM_LEDS_DEFAULT) : legacyTotal;
+  config.strip_leds = prefs.getUShort("strip_leds", 8);
+  config.spiral_leds = prefs.getUShort("spiral_leds", 30);
+  config.spiral_turns = prefs.getUChar("spiral_turns", 4);
+  config.led_ring_first = prefs.getBool("ring_first", true);
+  config.led_ring_offset = prefs.getUShort("ring_off", 0);
   config.led_reverse = prefs.getBool("led_rev", false);
+  config.led_strip_offset = prefs.getUChar("strip_off", 0);
+  config.led_strip_reverse = prefs.getBool("strip_rev", false);
+  config.led_strip_serpentine = prefs.getBool("strip_serp", true);
+  config.led_vertical_flip = prefs.getBool("vert_flip", false);
   config.idle_effect = prefs.getUChar("idle_eff", 1);
 
   config.brightness = prefs.getUChar("bright", DEFAULT_BRIGHTNESS);
@@ -1260,13 +1426,14 @@ void loadConfiguration() {
   config.alert_game_win_sound = prefs.getBool("win_snd", true);
 
   config.broadcast_delay_sec = prefs.getUShort("b_delay", 0);
-  nhl.setBroadcastDelay(config.broadcast_delay_sec);
+  clampGeometryConfig(config);
 
   prefs.end();
   Serial.println("[Config] Settings loaded from NVS flash.");
 }
 
 void saveConfiguration() {
+  clampGeometryConfig(config);
   prefs.begin("goallight", false);
 
   prefs.putString("dev_name", config.device_name);
@@ -1281,7 +1448,17 @@ void saveConfiguration() {
 
   prefs.putUShort("n_leds", config.num_leds);
   prefs.putUChar("led_lay", config.led_layout);
+  prefs.putUShort("ring_leds", config.ring_leds);
+  prefs.putUShort("strip_leds", config.strip_leds);
+  prefs.putUShort("spiral_leds", config.spiral_leds);
+  prefs.putUChar("spiral_turns", config.spiral_turns);
+  prefs.putBool("ring_first", config.led_ring_first);
+  prefs.putUShort("ring_off", config.led_ring_offset);
   prefs.putBool("led_rev", config.led_reverse);
+  prefs.putUChar("strip_off", config.led_strip_offset);
+  prefs.putBool("strip_rev", config.led_strip_reverse);
+  prefs.putBool("strip_serp", config.led_strip_serpentine);
+  prefs.putBool("vert_flip", config.led_vertical_flip);
   prefs.putUChar("idle_eff", config.idle_effect);
 
   prefs.putUChar("bright", config.brightness);

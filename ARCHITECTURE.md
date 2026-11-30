@@ -1,174 +1,192 @@
-# System Architecture & Firmware Design
+# System Architecture & Firmware Design (`v1.1.0.25-beta`)
 
-This document details the software architecture, state machine, task distribution, and design decisions for **Rob's NHL Goal Light**.
+This document describes the current software architecture, FreeRTOS task allocation, game state machine, streaming HTTP parser, LED/audio engines, and NVS configuration structure implemented in [NHL_Goal_Light](NHL_Goal_Light/NHL_Goal_Light.ino).
 
 ---
 
 ## 1. Architectural Philosophy
 
-The firmware is designed around three primary constraints inherent to embedded ESP32 development:
+The firmware is built around embedded ESP32-S3 constraints:
 
-1. **Non-Blocking Operation**: The LED ring animation and audio cues must run with zero stutter or frame drops, even while the ESP32 performs TLS/HTTPS handshakes and downloads JSON payloads.
-2. **Memory Constrained HTTP/JSON Handling**: Modern NHL API responses can exceed 60KB–150KB (full play-by-play or boxscore). Loading an entire JSON document into a `String` on an ESP32 risks heap fragmentation and Out-Of-Memory (OOM) crashes. The firmware uses **chunked/streaming extraction** or filtered JSON parsing.
-3. **Resilient Network Handling**: Wi-Fi drops, DNS failures, or NHL API timeouts must never lock up the device or interrupt local user interaction (button presses, web server, or running animations).
+1. **Non-Blocking Dual-Core Operation**: `LedEngine` renders frame-by-frame on Core 1 via `millis()`, while `AudioEngine` (priority 2) and `NhlClient` HTTPS polling (priority 1) run in dedicated FreeRTOS background tasks on Core 0 so network latency never stalls animations, buttons, or the Web Portal.
+2. **Thread-Safe Shared State**: `AudioEngine` uses a `portMUX_TYPE` spinlock (`Core 0` solely owns `i2s.write()`), `EventLogManager` uses a spinlock, and `NhlClient` uses a FreeRTOS mutex (`stateMutex`) with atomic event draining (`takeEvents()`).
+3. **Memory-Conscious HTTP Stream Parsing**: NHL `/play-by-play` responses often exceed 100 KB+. `NhlClient` avoids buffering the entire document by capturing a 3 KB header block (`headBlock`) and a fixed 4 KB `rollingBuf`, stopping as soon as `],"rosterSpots":` is seen. `/landing` fallback likewise streams only the top 4 KB.
+4. **Resilient Wi-Fi & Captive Portal Fallback**: If no SSID is stored, Wi-Fi fails on boot (16 s timeout), or STA connection drops for > 45 s, the device automatically switches into SoftAP Captive Portal mode (`NHL-Goal-Light-Setup` @ `192.168.4.1`).
 
 ---
 
 ## 2. Multi-Core / FreeRTOS Task Allocation
 
-On dual-core ESP32 variants (ESP32-D0WD, ESP32-S3), workload is distributed across both cores using FreeRTOS tasks:
+On the dual-core **ESP32-S3 SuperMini**, tasks are allocated as follows:
 
 ```mermaid
 graph TD
-    subgraph Core0 ["Core 0: Network & Background Tasks"]
-        TaskNet["Network Task (Wi-Fi Manager & mDNS)"]
-        TaskWeb["Web Server Task (Async HTTP & REST API)"]
-        TaskNHL["NHL Polling Task (HTTP Client, Schedule & Boxscore)"]
+    subgraph Core0 ["Core 0: Audio Synthesis & NHL Network Polling"]
+        TaskAudio["audioWorkerTask (Priority 2)<br/>22050 Hz 16-bit Stereo I2S -> MAX98357A"]
+        TaskNHL["nhlPollTask (Priority 1)<br/>Streaming HTTPS /club-schedule, /play-by-play, /landing"]
     end
 
-    subgraph Core1 ["Core 1: Real-Time Peripheral Control"]
-        TaskLED["LED Animation Engine (WS2812B / FastLED / NeoPixel)"]
-        TaskAudio["Audio Controller (UART to DFPlayer / I2S DMA)"]
-        TaskInput["Button Handler & Debounce Loop"]
-        TaskUI["[Phase 3] Round LCD Graphics Loop (LVGL / TFT_eSPI)"]
+    subgraph Core1 ["Core 1: Arduino Main Loop & On-Demand OTA"]
+        LoopMain["Arduino loop()"]
+        TaskBtn["handleButton() (GPIO 9 + GPIO 0)"]
+        TaskDNS["DNSServer (AP Captive Portal)"]
+        TaskWeb["WebServer(80) Gzipped Portal & REST API"]
+        TaskLED["LedEngine::update() (5-Mode 3D WS2812B)"]
+        TaskClock["NhlClient::tick() (1s Clock Ticker)"]
+        TaskOTA["CloudOtaTask (On-demand Core 1 task)"]
     end
 
-    subgraph Memory ["Shared Thread-Safe State"]
-        StateQueue["FreeRTOS Event Queue / Mutex"]
-        ConfigNVS["Preferences (NVS)"]
+    subgraph Memory ["Shared Thread-Safe State & NVS"]
+        Mutex["NhlClient stateMutex + NhlEvents"]
+        Config["SystemConfig + Preferences ('goallight')"]
+        DelayQueue["TV Broadcast Delay Timers (pending*Time)"]
     end
 
-    TaskNHL -->|Post Goal/Event| StateQueue
-    TaskInput -->|Post Button Action| StateQueue
-    TaskWeb -->|Update Config| ConfigNVS
-    ConfigNVS -->|Read Config| StateQueue
-    StateQueue -->|Consume Events| TaskLED
-    StateQueue -->|Trigger Tracks| TaskAudio
-    StateQueue -.->|Update Screen| TaskUI
+    TaskNHL <-->|Mutex| Mutex
+    TaskClock <-->|Mutex| Mutex
+    LoopMain --> TaskBtn
+    LoopMain --> TaskDNS
+    LoopMain --> TaskWeb
+    LoopMain --> TaskLED
+    LoopMain --> TaskClock
+    LoopMain -->|takeEvents| DelayQueue
+    TaskWeb <--> Config
+    DelayQueue --> TaskLED
+    DelayQueue --> TaskAudio
 ```
-
-> [!NOTE]
-> For single-core variants (e.g. ESP32-C3 RISC-V), tasks run cooperatively or preemptively on Core 0 with prioritized FreeRTOS task scheduling. Time-critical LED updates occur in a fast periodic timer callback or high-priority task.
 
 ---
 
 ## 3. High-Level Game State Machine
 
-The firmware transitions through states based on the NHL schedule and live game conditions:
+`NhlClient` transitions through states using `/club-schedule/{team}/week/now` and `/gamecenter/{gameId}/play-by-play` (with `/landing` fallback):
 
 ```mermaid
 stateDiagram-v2
     [*] --> BOOT: Power On
-    BOOT --> WIFI_CONNECT: Init Hardware & Read NVS
+    BOOT --> WIFI_CONNECT: Init LEDs, Audio & Read NVS
     
-    WIFI_CONNECT --> AP_MODE: Wi-Fi Failed / Timeout / Button Held
-    AP_MODE --> BOOT: Credentials Saved & Reboot
+    WIFI_CONNECT --> AP_MODE: No SSID / 16s Connect Timeout / 4s Button Hold / 45s Wi-Fi Loss
+    AP_MODE --> BOOT: Wi-Fi Credentials Saved & Reboot
     
     WIFI_CONNECT --> IDLE_NO_GAME: Wi-Fi Connected
     
-    IDLE_NO_GAME --> PREGAME: Game Scheduled Today (T - 60 min)
-    IDLE_NO_GAME --> IDLE_NO_GAME: Daily Schedule Poll (Every 1-4 hrs)
-    
-    PREGAME --> LIVE_GAME: Puck Drop / GameState = LIVE
+    IDLE_NO_GAME --> FUTURE: Upcoming Game Found (FUT)
+    FUTURE --> PREGAME: GameState = PRE
+    PREGAME --> LIVE_GAME: GameState = LIVE / CRIT
     
     state LIVE_GAME {
         [*] --> IN_PLAY
-        IN_PLAY --> INTERMISSION: Period Clock Expired
+        IN_PLAY --> INTERMISSION: clock.inIntermission == true
         INTERMISSION --> IN_PLAY: Next Period Started
-        IN_PLAY --> CELEBRATING: Preferred Team Scores!
-        CELEBRATING --> IN_PLAY: Celebration Timer Finished
-        IN_PLAY --> OPPONENT_GOAL_ALERT: Opponent Scores
-        OPPONENT_GOAL_ALERT --> IN_PLAY: Alert Finished
+        IN_PLAY --> CELEBRATING: watchedScore > lastWatchedScore
+        CELEBRATING --> IN_PLAY: celebration_sec Elapsed
+        IN_PLAY --> OPPONENT_GOAL: opponentScore > lastOpponentScore
+        OPPONENT_GOAL --> IN_PLAY: 3s Alert Elapsed
     }
     
-    LIVE_GAME --> POSTGAME: Game State = FINAL / OFF
-    POSTGAME --> CELEBRATING_WIN: Preferred Team Won
-    POSTGAME --> IDLE_NO_GAME: Preferred Team Lost
-    CELEBRATING_WIN --> IDLE_NO_GAME: Win Fanfare Finished
+    LIVE_GAME --> POSTGAME: GameState = FINAL / OFF (after TV Delay)
+    POSTGAME --> CELEBRATING_WIN: watchedScore > opponentScore
+    POSTGAME --> IDLE_NO_GAME: Loss / Next Discovery
+    CELEBRATING_WIN --> IDLE_NO_GAME: 20s Win Fanfare Elapsed
 ```
 
-### State Definitions
+### State & Polling Behavior (`NhlClient::adjustInterval()`)
 
 | State | Polling Interval | LED Behavior | Audio Behavior | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **BOOT** | None | White sweep test | None | Hardware selftest |
-| **AP_MODE** | None | Slow Yellow Beacon | None | Access Point `NHL-Goal-Light-Setup` active |
-| **IDLE_NO_GAME** | 30–60 min | Off or Ambient Team Glow | Silent | Team does not play today |
-| **PREGAME** | 5 min &rarr; 20 sec | Gentle breathing team colors | Optional siren at 5 min | Countdown to puck drop |
-| **LIVE_IN_PLAY** | 3–5 seconds | Low ambient or dynamic status | Silent | Actively diffing scores |
-| **INTERMISSION** | 45–60 seconds | Cool cyan / dim pulse | Short horn on period start | Power saving during intermissions |
-| **CELEBRATING** | Suspended (or bg) | High-speed police strobe + beacon | Team Goal Horn + Song (MP3) | 10–20 sec duration |
-| **OPP_GOAL** | 5 seconds | Brief red/amber flash (configurable) | Optional disappointed buzz | User-toggleable in web UI |
-| **POSTGAME_WIN** | None | Victory rainbow or team pulse | Victory horn / arena song | Runs for 30s upon Final |
+| **AP_MODE** | None | Pixel 0 warm amber breath (`LED_AP_CONFIG`) | Silent | SoftAP `NHL-Goal-Light-Setup` + Captive DNS |
+| **STATE_NO_GAME** | `30 min` | Configured `idle_effect` (or Off) | Silent | No games in weekly schedule |
+| **STATE_FUTURE** | `10 min` | Configured `idle_effect` | Silent | `FUT` game queued in `UpcomingGame` |
+| **STATE_PREGAME** | `15 sec` | Configured `idle_effect` | Silent | Game in `PRE` warmups |
+| **STATE_LIVE (In Play)** | `3 sec` | Configured `idle_effect` | Silent | Streams `/play-by-play` + 1s local clock tick |
+| **STATE_LIVE (Intermission)** | `15 sec` | Configured `idle_effect` *(intermission LED mode planned)* | Period buzzer (`3000 ms`) on entry | `inIntermission == true` |
+| **CELEBRATING (Goal)** | Polling paused (`leds.isCelebrating()`) | 5 effects (`Beacon`, `Strobe`, `Breathe`, `Siren`, `Heartbeat`) | `TRACK_GOAL_HORN` (default `12000 ms`) | Delayed by `broadcast_delay_sec` minus stoppage age |
+| **OPPONENT_GOAL** | `3 sec` | Amber flash (`3000 ms`) | Silent *(sound toggle planned)* | Only if `alert_opponent_goal` enabled |
+| **STATE_FINAL** | `30 min` | `LED_VICTORY_RAINBOW` / Beacon / Strobe (`20 s`) on win | `TRACK_WIN_FANFARE` (`15000 ms`) on win | Waits for `broadcast_delay_sec` before ending `LIVE` |
+
+*(Inspired by adaptive schedule/polling concepts from [hockeygamebot/hgb_bot/loop.py](../References/hockeygamebot/hgb_bot/loop.py).)*
 
 ---
 
-## 4. Adaptive Polling Engine
+## 4. TV Broadcast Delay & Score Safeguards
 
-Constantly hitting the NHL API every 3 seconds 24/7 wastes power and risks API throttling. Inspired by the schedule and polling logic from [hockeygamebot/hgb_bot/loop.py](file:///Users/robtesta/Documents/Arduino/NHL%20Goal%20Light%2010.2026/hockeygamebot/hgb_bot/loop.py), we implement an **adaptive polling ramp**:
-
-```
-Time to Game / Condition                 Polling Interval
----------------------------------------------------------
-No game scheduled today                  60 minutes
-Game scheduled > 3 hours away            30 minutes
-Game scheduled 1 to 3 hours away         15 minutes
-Game scheduled 20 to 60 minutes away      5 minutes
-Game scheduled 5 to 20 minutes away       1 minute
-Game scheduled < 5 minutes away (PRE)    20 seconds
-Game LIVE / CRIT (In play)                4 seconds
-Intermission (clock.inIntermission)      45 seconds
-Game FINAL / OFF                          Idle (next day check)
-```
-
-### Handling Score Corrections & Shootouts
-1. **Initial Connection / Reboot Mid-Game**: When the ESP32 connects during an ongoing game, it captures an **initial snapshot** of current scores (`lastWatchedScore = currentScore`) without firing the horn.
-2. **Score Decrement / Disallowed Goal**: If the NHL API corrects a score (e.g. high-sticking or offside overturn), `currentScore < lastWatchedScore`. The light updates internal state quietly without sounding the horn.
-3. **Shootout Attempts**: In shootout mode, individual shot attempts do not change the game score until the final game-winning decider is logged. Shootout logic handles this gracefully.
+1. **Initial Mid-Game Snapshot**: On first poll after boot or team change (`initialSnapshot = true`), `NhlClient` records `lastWatchedScore` and `lastOpponentScore` silently without triggering a celebration.
+2. **Disallowed / Overturned Goals**: Because celebrations trigger only on `watchedScore > lastWatchedScore`, a score decrement updates `lastWatchedScore` quietly without firing.
+3. **Whistle-Compensated TV Delay**: When a goal occurs, `NHL_Goal_Light.ino` subtracts elapsed time since `lastStoppageMillis` (up to 60 s) from `config.broadcast_delay_sec` and schedules `pendingGoalCelebrationTime` / `pendingOpponentGoalTime` in `loop()`.
+4. **Monotonic TV Clock History**: `WebPortal.h` maintains a 4-minute `arenaHistory` ring buffer in browser memory to project the delayed Target TV Clock and support 1-tap Whistle, Puck Drop, and Recent Arena Events synchronization.
 
 ---
 
-## 5. Memory Management & HTTP Streaming
+## 5. HTTP Streaming & Parsing Strategy
 
-The ESP32 has limited contiguous RAM. Parsing a full 100KB JSON boxscore with `ArduinoJson` can allocate 30KB+ of dynamic memory.
-
-### Optimized Parsing Strategies:
-1. **Targeted Endpoint Selection**:
-   - For schedule: `https://api-web.nhle.com/v1/club-schedule/{abbrev}/week/now` (very compact, ~2KB).
-   - For live score: `https://api-web.nhle.com/v1/score/now` or `https://api-web.nhle.com/v1/gamecenter/{gameId}/boxscore`.
-2. **Early Termination Stream Parsing**:
-   - The game score in `/boxscore` is located at the top under `homeTeam` and `awayTeam`.
-   - The HTTP client reads until it finds `"playerByGameStats"`, immediately disconnecting the socket to avoid downloading the remaining 80KB of player shift data!
-3. **Filter-Based ArduinoJson (v7)**:
-   - Using `DeserializationOption::Filter` allows `ArduinoJson` to discard all fields except `score`, `gameState`, and `clock`, reducing RAM footprint to < 500 bytes.
+`NhlClient.h` uses lightweight string-marker extraction (`extractInt`, `extractString`, `extractObject`) without `ArduinoJson`:
+- **Schedule Discovery**: `GET /v1/club-schedule/{team}/week/now` parses each game object for `id`, `gameState`, `gameDate`, `startTimeUTC`, team abbreviations/names, `venue`, and TV `broadcasts`.
+- **Live Play-by-Play Stream**: `GET /v1/gamecenter/{gameId}/play-by-play?_={millis}` reads 1 KB chunks, saving the first `3000` bytes (`headBlock` for `gameState`, scores, `periodDescriptor`, `clock`) and keeping a `4096`-byte `rolling` tail for the most recent plays, terminating the HTTP stream early at `],"rosterSpots":`.
+- **Automatic Fallback**: If `/play-by-play` returns non-200 or an incomplete head block, `pollLandingFallback()` fetches `/v1/gamecenter/{gameId}/landing?_={millis}`.
 
 ---
 
-## 6. LED Animation Subsystem
+## 6. LED Animation Subsystem (`LedEngine.h`)
 
-Animations are computed on a frame-by-frame basis without blocking `delay()` calls:
-
-- **Beacon Rotation**: Simulates a rotating halogen reflector inside a classic red beacon dome. Employs a Gaussian intensity falloff across adjacent LEDs on the ring.
-- **Police Strobe**: Rapid alternating quad-flashes (left half / right half, or red/white).
-- **Team Color Pulse**: Smooth sine-wave brightness breathing in the primary/secondary team colors.
-- **Color Correction**: NeoPixels run in Gamma-corrected RGB (`FastLED` gamma or lookup tables) to ensure natural reds and deep blues.
+`LedEngine` uses `Adafruit_NeoPixel` with dynamic pixel count (`4–300`, default `16`), `led_reverse` direction mapping, `brightness` (`0–255`), and `goal_classic_red` override (`RGB 245,15,15` vs. team primary color):
+- **5 Goal Celebration Effects**:
+  - `0` — Rotating Halogen Beacon (parabolic falloff + white hotspot)
+  - `1` — High-Speed Arena Strobe (white / goal color / split flashes)
+  - `2` — Team Colour Breathe (fast exponential sine pulse)
+  - `3` — Dual Siren Flasher (wig-wag half-ring alternation)
+  - `4` — Heartbeat Pulse (double-thump surge)
+- **5 Idle Effects**: `0` Dark/Off, `1` Team Colour Breathe, `2` Solid Team Colour, `3` Candle/Ember Flicker, `4` Orbit Sweep.
+- **Event Modes**: `LED_AP_CONFIG` (warm amber breath on pixel 0), `LED_OPPONENT_GOAL` (amber flash), `LED_POWER_PLAY` (gold chase on team base), `LED_VICTORY_RAINBOW` (HSV rainbow wheel).
 
 ---
 
-## 7. Storage Subsystem (NVS & Preferences)
+## 7. Persistent Storage (`Config.h` & NVS `Preferences`)
 
-Device configuration is stored in non-volatile flash via `Preferences.h`:
+Device settings are stored in NVS namespace `"goallight"` via `SystemConfig` (`Config.h` lines 77–124):
 
 ```cpp
-struct DeviceConfig {
+struct SystemConfig {
+  char device_name[33];
   char wifi_ssid[33];
   char wifi_pass[65];
-  char team_abbrev[4];         // e.g. "NYR"
-  uint8_t brightness;          // 0 - 255 (default 180)
-  uint8_t volume_index;        // 0 - 5 (mapped to DFPlayer levels)
-  uint16_t horn_duration_ms;   // Duration of goal celebration (default 12000)
-  bool alert_opponent_goals;   // Flash on opponent goals
-  bool alert_power_plays;      // Alert when team gets a Power Play
-  uint8_t led_effect_type;     // 0 = Beacon, 1 = Strobe, 2 = Pulse
+  char ap_password[33];
+  char primary_team[4];
+
+  bool hw_lights_enabled;
+  bool hw_speaker_enabled;
+  bool hw_display_enabled;
+
+  uint16_t num_leds;
+  uint8_t led_layout;
+  bool led_reverse;
+  uint8_t idle_effect;
+
+  uint8_t brightness;
+  uint8_t volume_index;
+  uint8_t celebration_sec;
+  uint8_t effect_style;
+  bool goal_classic_red;
+
+  bool alert_opponent_goal;
+  bool alert_opponent_sound;
+  uint8_t alert_opponent_color;
+
+  bool alert_power_play;
+  bool alert_power_play_sound;
+  uint8_t alert_power_play_color;
+
+  bool alert_period_buzzer;
+  bool alert_period_buzzer_sound;
+  uint8_t alert_period_buzzer_color;
+
+  bool alert_intermission;
+  uint8_t alert_intermission_style;
+
+  bool alert_game_win;
+  bool alert_game_win_sound;
+  uint8_t alert_game_win_effect;
+
+  uint16_t broadcast_delay_sec;
 };
 ```
