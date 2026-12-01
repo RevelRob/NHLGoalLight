@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.26-beta"
+#define FIRMWARE_VERSION     "1.1.0.27-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -83,6 +83,23 @@ enum LedLayoutType : uint8_t {
 // =====================================================
 // PERSISTENT CONFIGURATION STRUCT
 // =====================================================
+enum AnimSpeedSlot : uint8_t {
+  SPD_GOAL_BEACON    = 0,
+  SPD_GOAL_STROBE    = 1,
+  SPD_GOAL_BREATHE   = 2,
+  SPD_GOAL_SIREN     = 3,
+  SPD_GOAL_HEARTBEAT = 4,
+  SPD_OPPONENT       = 5,
+  SPD_POWERPLAY      = 6,
+  SPD_BUZZER         = 7,
+  SPD_INTERMISSION   = 8,
+  SPD_VICTORY        = 9,
+  SPD_IDLE_BREATHE   = 10,
+  SPD_IDLE_CANDLE    = 11,
+  SPD_IDLE_ORBIT     = 12,
+  ANIM_SPEED_COUNT   = 13
+};
+
 struct SystemConfig {
   char device_name[33];      // Friendly name (e.g. "NHL Goal Light", "Living Room Beacon")
   char wifi_ssid[33];
@@ -142,6 +159,10 @@ struct SystemConfig {
 
   // Broadcast Synchronisation
   uint16_t broadcast_delay_sec;   // TV broadcast delay buffer (0 to 120 seconds)
+
+  // Animation Speeds (percentage 25..250, 100 = 1.00x) & OTA Update Channel
+  uint8_t anim_speed[ANIM_SPEED_COUNT];
+  bool ota_beta_channel;          // true = include pre-release/beta + newer stable; false = stable only
 };
 
 // Compute clamped total pixel count from layout + component pixel counts
@@ -186,6 +207,11 @@ inline void clampGeometryConfig(SystemConfig &cfg) {
   cfg.led_strip_offset &= 0x03;
   for (int i = 0; i < 4; i++) {
     cfg.strip_pos[i] &= 0x03;
+  }
+  for (int i = 0; i < ANIM_SPEED_COUNT; i++) {
+    if (cfg.anim_speed[i] == 0) cfg.anim_speed[i] = 100;
+    else if (cfg.anim_speed[i] < 25) cfg.anim_speed[i] = 25;
+    else if (cfg.anim_speed[i] > 250) cfg.anim_speed[i] = 250;
   }
   if (cfg.idle_effect > 4) cfg.idle_effect = 1;
   cfg.num_leds = calcTotalLeds(cfg);
@@ -248,4 +274,8 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.alert_game_win_effect = 0; // Rainbow
 
   cfg.broadcast_delay_sec = 0;
+  for (int i = 0; i < ANIM_SPEED_COUNT; i++) {
+    cfg.anim_speed[i] = 100;
+  }
+  cfg.ota_beta_channel = (strstr(FIRMWARE_VERSION, "beta") != nullptr);
 }

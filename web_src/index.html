@@ -52,9 +52,11 @@ body {
 .nav-tab {
   flex: 1; padding: 9px 4px; font-size: 0.78rem; font-weight: 700; text-align: center; background: transparent; border: none;
   color: var(--text-muted); border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px;
-  transition: all 0.2s ease; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  transition: all 0.2s ease; touch-action: manipulation; user-select: none; -webkit-user-select: none; position: relative;
 }
-.nav-tab .tab-icon { font-size: 1.05rem; pointer-events: none; }
+.nav-tab .tab-icon { font-size: 1.05rem; pointer-events: none; position: relative; display: inline-flex; align-items: center; justify-content: center; }
+.nav-dot { display: none; position: absolute; top: -2px; right: -6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.nav-dot.visible { display: block; }
 .nav-tab.active { background: var(--btn-bg); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.08); }
 .tab-page { display: none; flex-direction: column; gap: 14px; }
 .tab-page.active { display: flex; }
@@ -90,13 +92,13 @@ button.primary { background: var(--accent); border-color: transparent; color: #f
 button.primary:hover { opacity: 0.92; }
 button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--success); color: #7ee787; }
 .checkbox-row {
-  display: flex; align-items: flex-start; gap: 12px; margin-bottom: 10px; font-size: 0.88rem; cursor: pointer;
+  display: flex; align-items: flex-start; justify-content: flex-start; text-align: left; gap: 12px; margin-bottom: 10px; font-size: 0.88rem; cursor: pointer;
   padding: 9px 10px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); transition: background 0.2s;
 }
 .checkbox-row:last-child { margin-bottom: 0; }
 .checkbox-row:hover { background: rgba(255,255,255,0.06); }
 .checkbox-row input { accent-color: var(--accent); width: 18px; height: 18px; margin-top: 2px; flex: none; }
-.chk-text { display: flex; flex-direction: column; gap: 2px; }
+.chk-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
 .chk-title { font-weight: 600; }
 .chk-desc { font-size: 0.75rem; color: var(--text-muted); line-height: 1.3; }
 .score-card {
@@ -148,9 +150,14 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
 .stepper-val { flex: 1; text-align: center; font-weight: 700; font-size: 0.88rem; background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
 .strip-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 6px; }
 .strip-row:last-child { margin-bottom: 0; }
-.strip-id-btn { flex: 0 0 64px; padding: 8px 6px; font-size: 0.8rem; }
+.strip-id-btn { flex: 0 0 76px; padding: 8px 6px; font-size: 0.78rem; }
 .strip-pos-sel { flex: 1; padding: 7px 8px; font-size: 0.8rem; }
 .strip-dir-btn { flex: 0 0 92px; padding: 8px 6px; font-size: 0.78rem; }
+.speed-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); }
+.dev-console {
+  width: 100%; height: 260px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; line-height: 1.4;
+  background: #090d13; color: #b7c4d6; border: 1px solid var(--border); border-radius: 8px; padding: 10px; resize: vertical;
+}
 .fixed-save-bar {
   display: none; position: fixed; bottom: 0; left: 0; width: 100%; background: rgba(13, 17, 23, 0.96);
   border-top: 1px solid rgba(230, 57, 70, 0.45); padding: 10px 14px max(10px, env(safe-area-inset-bottom));
@@ -186,7 +193,7 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
     <button type="button" class="nav-tab" data-tab="lights" data-hw="lights"><span class="tab-icon">💡</span><span>Lights</span></button>
     <button type="button" class="nav-tab" data-tab="events"><span class="tab-icon">⚡</span><span>Events</span></button>
     <button type="button" class="nav-tab" data-tab="sync"><span class="tab-icon">📺</span><span>Sync</span></button>
-    <button type="button" class="nav-tab" data-tab="system"><span class="tab-icon">⚙️</span><span>System</span></button>
+    <button type="button" class="nav-tab" data-tab="system"><span class="tab-icon">⚙️<span id="navUpdateDot" class="nav-dot"></span></span><span>System</span></button>
   </nav>
 
   <!-- ==================== TAB 1: LIVE DASHBOARD ==================== -->
@@ -356,10 +363,10 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
         <span class="leg-ring"><i class="dot" style="background:#ff2020;"></i> Red = Front (12 o'clock)</span>
         <span class="leg-ring"><i class="dot" style="background:#20ff40;"></i> Green = +1 CW</span>
         <span class="leg-ring"><i class="dot" style="background:#00e5ff;"></i> Cyan = Ring CW Orbit</span>
-        <span class="leg-strips4"><i class="dot" style="background:#ff2020;"></i> 45° Front-Right</span>
-        <span class="leg-strips4"><i class="dot" style="background:#20ff40;"></i> 135° Back-Right</span>
-        <span class="leg-strips4"><i class="dot" style="background:#288cff;"></i> 225° Back-Left</span>
-        <span class="leg-strips4"><i class="dot" style="background:#d23cff;"></i> 315° Front-Left</span>
+        <span class="leg-strips4"><i class="dot" style="background:#ff2020;"></i> Strip #1</span>
+        <span class="leg-strips4"><i class="dot" style="background:#20ff40;"></i> Strip #2</span>
+        <span class="leg-strips4"><i class="dot" style="background:#288cff;"></i> Strip #3</span>
+        <span class="leg-strips4"><i class="dot" style="background:#d23cff;"></i> Strip #4</span>
         <span class="leg-spiral"><i class="dot" style="background:#ff2020;"></i> Red = Front (0°)</span>
         <span class="leg-spiral"><i class="dot" style="background:#20ff40;"></i> Green = Right (90°)</span>
         <span class="leg-tower"><i class="dot" style="background:#ffaa00;"></i> Amber = Bottom → Top</span>
@@ -387,7 +394,7 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
 
       <div class="align-box" id="grpStrips4Orient" style="display:none;">
         <div style="font-size:0.8rem; font-weight:700; margin-bottom:6px; color:var(--text);">🏛️ 4 Parallel Strips — Track Order &amp; Direction</div>
-        <div class="helper-text" style="margin-bottom:10px;">Tap <strong>👁️ #1–#4</strong> to light up one wired strip at a time (White bottom anchor + Amber upward pulse), pick which 45° corner is lit, and flip <strong>↑/↓</strong> if it pulses top-down.</div>
+        <div class="helper-text" style="margin-bottom:10px;">Each wired strip keeps its fixed color (#1 Red, #2 Green, #3 Blue, #4 Purple). Tell the software which 45° corner each colored strip sits on and flip <strong>↑/↓</strong> if its Amber pulse runs top-down — or tap a <strong>#1–#4</strong> button to isolate one strip at a time.</div>
         <div class="preset-row" style="margin-top:0; margin-bottom:10px;">
           <button type="button" class="preset-btn" onclick="applyStripPreset('serp')">Serpentine (↑↓↑↓)</button>
           <button type="button" class="preset-btn" onclick="applyStripPreset('up')">All Bot→Top (↑↑↑↑)</button>
@@ -442,6 +449,10 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
         </select>
         <div class="helper-text">Lighting style when no game event or alignment test is active.</div>
       </div>
+      <div class="form-group speed-row" id="idleSpeedGroup">
+        <label>Animation Speed: <strong id="idleSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <div class="slider-container"><input type="range" id="idleSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
+      </div>
     </div>
   </div>
 
@@ -475,6 +486,10 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
         <div class="slider-container"><input type="range" id="hornSlider" class="dirty-field" min="5" max="30" value="12"></div>
         <div class="helper-text">Duration of both light celebration and goal horn audio per goal.</div>
       </div>
+      <div class="form-group speed-row" data-hw="lights">
+        <label>Pattern Speed: <strong id="goalSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <div class="slider-container"><input type="range" id="goalSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
+      </div>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('goal')"><span>👁️ Visualiser Preview</span><span id="arrow-goal">▾</span></button>
       <div class="event-drawer" id="drawer-goal" style="display:none;">
         <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-goal" width="240" height="170"></canvas><div class="drawer-caption" id="cap-goal">Live Goal Celebration</div></div>
@@ -485,6 +500,10 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
       <h2><span>🥅 Opponent Goal Alert</span></h2>
       <label class="checkbox-row"><input type="checkbox" id="chkOpponent" class="dirty-field"><div class="chk-text"><span class="chk-title">Enable Opponent Goal Alert</span><span class="chk-desc">Triggers alert when the opposing team scores.</span></div></label>
       <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkOpponentSound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Warning Audio Tone</span><span class="chk-desc">Play descending low warning tone when opponent scores.</span></div></label>
+      <div class="form-group speed-row" data-hw="lights">
+        <label>Flash Speed: <strong id="oppSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <div class="slider-container"><input type="range" id="oppSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
+      </div>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('opponent')"><span>👁️ Visualiser Preview</span><span id="arrow-opponent">▾</span></button>
       <div class="event-drawer" id="drawer-opponent" style="display:none;">
         <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-opponent" width="240" height="170"></canvas><div class="drawer-caption">Opponent Goal • Amber Warning Strobe</div></div>
@@ -495,6 +514,10 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
       <h2><span>⚡ Power Play Awarded</span></h2>
       <label class="checkbox-row"><input type="checkbox" id="chkPowerPlay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Power Play Alert</span><span class="chk-desc">Detects live man-advantage via NHL situationCode for a golden chase animation.</span></div></label>
       <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkPowerPlaySound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Arena Charge Chime</span><span class="chk-desc">Play uplifting stadium charge chime for power play.</span></div></label>
+      <div class="form-group speed-row" data-hw="lights">
+        <label>Chase Speed: <strong id="ppSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <div class="slider-container"><input type="range" id="ppSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
+      </div>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('powerplay')"><span>👁️ Visualiser Preview</span><span id="arrow-powerplay">▾</span></button>
       <div class="event-drawer" id="drawer-powerplay" style="display:none;">
         <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-powerplay" width="240" height="170"></canvas><div class="drawer-caption">Power Play • Golden Man-Advantage Chase</div></div>
@@ -505,6 +528,10 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
       <h2><span>🚨 Period End & Start Buzzer</span></h2>
       <label class="checkbox-row"><input type="checkbox" id="chkBuzzer" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Period Buzzer Alert</span><span class="chk-desc">Flashes arena lighting at period transitions and intermissions.</span></div></label>
       <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkBuzzerSound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Authentic Arena Buzzer (120Hz/360Hz)</span><span class="chk-desc">Sounds arena horn at period end/start.</span></div></label>
+      <div class="form-group speed-row" data-hw="lights">
+        <label>Strobe Speed: <strong id="buzzSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <div class="slider-container"><input type="range" id="buzzSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
+      </div>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('buzzer')"><span>👁️ Visualiser Preview</span><span id="arrow-buzzer">▾</span></button>
       <div class="event-drawer" id="drawer-buzzer" style="display:none;">
         <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-buzzer" width="240" height="170"></canvas><div class="drawer-caption">Period Buzzer • Arena Strobe</div></div>
@@ -514,6 +541,10 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
     <div class="card" data-hw="lights">
       <h2><span>☕ Relaxed Intermission Glow</span></h2>
       <label class="checkbox-row"><input type="checkbox" id="chkIntermission" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Intermission Glow</span><span class="chk-desc">Automatically switches to calm team/ice breathing during intermissions.</span></div></label>
+      <div class="form-group speed-row">
+        <label>Glow Speed: <strong id="intermSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <div class="slider-container"><input type="range" id="intermSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
+      </div>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('intermission')"><span>👁️ Visualiser Preview</span><span id="arrow-intermission">▾</span></button>
       <div class="event-drawer" id="drawer-intermission" style="display:none;">
         <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-intermission" width="240" height="170"></canvas><div class="drawer-caption">Intermission • Calm Ice & Team Glow</div></div>
@@ -524,6 +555,10 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
       <h2><span>🏆 Game Victory Fanfare</span></h2>
       <label class="checkbox-row"><input type="checkbox" id="chkWin" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Victory Fanfare</span><span class="chk-desc">Rainbow celebration when your team wins (`FINAL`).</span></div></label>
       <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkWinSound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Victory Horn & Fanfare</span><span class="chk-desc">Play celebratory championship fanfare audio.</span></div></label>
+      <div class="form-group speed-row" data-hw="lights">
+        <label>Rainbow Speed: <strong id="winSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <div class="slider-container"><input type="range" id="winSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
+      </div>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('win')"><span>👁️ Visualiser Preview</span><span id="arrow-win">▾</span></button>
       <div class="event-drawer" id="drawer-win" style="display:none;">
         <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-win" width="240" height="170"></canvas><div class="drawer-caption">Game Victory • Championship Rainbow Fanfare</div></div>
@@ -648,15 +683,9 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
         <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">Cloudflare Cache Age</div><div id="diagCacheAge" style="font-weight:700; margin-top:2px;">-- s</div></div>
         <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">Last Play Latency</div><div id="diagPlayLag" style="font-weight:700; color:#58a6ff; margin-top:2px;">-- s ago</div></div>
       </div>
-      <button type="button" style="width:100%;" onclick="copyLiveFeedDebug()">📋 Copy Live Feed Data (JSON) to Clipboard</button>
-      <div style="margin-top:14px; border-top:1px solid var(--border); padding-top:12px;">
-        <div style="font-size:0.78rem; font-weight:700; margin-bottom:6px;">📜 Device Telemetry Event Log</div>
-        <textarea id="deviceLogBox" readonly style="width:100%; height:140px; font-family:monospace; font-size:0.72rem; background:#11141a; color:#a6accd; border:1px solid var(--border); border-radius:6px; padding:8px; resize:vertical;" placeholder="Click Refresh to load device telemetry..."></textarea>
-        <div class="btn-row" style="margin-top:8px;">
-          <button type="button" onclick="fetchDeviceLog()">🔄 Refresh</button>
-          <button type="button" onclick="copyDeviceLog()">📋 Copy</button>
-          <a href="/api/logs" download="goallight-log.txt" style="flex:1; display:flex; align-items:center; justify-content:center; padding:10px; font-size:0.86rem; font-weight:600; border-radius:8px; background:var(--btn-bg); border:1px solid var(--border); color:var(--text); text-decoration:none;">💾 Download</a>
-        </div>
+      <div class="btn-row">
+        <button type="button" onclick="copyLiveFeedDebug()">📋 Copy Live Feed JSON</button>
+        <button type="button" onclick="switchTab('dev')">🧪 Live Logs &amp; Dev Tools</button>
       </div>
     </div>
   </div>
@@ -712,25 +741,19 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
     </div>
 
     <div class="card">
-      <h2>📌 V3 Carrier PCB (Rev 4.10) Pinout</h2>
-      <div class="helper-text" style="line-height:1.7; font-family:monospace; font-size:0.75rem;">
-        <code>GPIO 1/2/3</code> MAX98357A I2S (BCLK / LRC / DIN)<br>
-        <code>GPIO 4</code> WS2812B LEDs (J_LED DIN via 330Ω R1)<br>
-        <code>GPIO 5/6/7</code> GC9A01 LCD (RST / DC / CS on J_LCD)<br>
-        <code>GPIO 8</code> Onboard Blue Status LED<br>
-        <code>GPIO 9</code> Rear DS-316 / SW1 Button (or GPIO 0 Boot)<br>
-        <code>GPIO 10-13</code> Mini MicroSD SPI (CS/MOSI/SCK/MISO)
-      </div>
-      <div class="helper-text" style="margin-top:6px;">💡 SPI `SCK` (GPIO 12) & `MOSI` (GPIO 11) are shared cleanly on the Rev 4.10 PCB.</div>
-    </div>
-
-    <div class="card">
-      <h2>🔄 Firmware & Updates</h2>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:8px;">
+      <h2>🔄 Firmware &amp; Updates</h2>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
         <span style="font-size:0.85rem; color:var(--text-muted)">Current Version: <strong id="curVer" style="color:var(--text)">Loading...</strong></span>
-        <button type="button" id="btnCheckUpdate" style="flex:none; padding:7px 12px; font-size:0.8rem;">🔍 Check GitHub</button>
+        <button type="button" id="btnCheckUpdate" style="flex:none; padding:7px 12px; font-size:0.8rem;">🔍 Check Now</button>
       </div>
-      <label class="checkbox-row" style="margin-bottom:12px;"><input type="checkbox" id="chkIncludeBeta"><div class="chk-text"><span class="chk-title" style="font-size:0.8rem;">Include Beta / Pre-release Channels</span><span class="chk-desc" style="font-size:0.72rem;">Check for early preview builds and developer test versions.</span></div></label>
+      <div class="form-group">
+        <label for="otaChannelSelect">Update Channel</label>
+        <select id="otaChannelSelect">
+          <option value="0">🛡️ Stable Releases Only</option>
+          <option value="1">🧪 Beta &amp; Pre-releases (+ newer Stable)</option>
+        </select>
+        <div class="helper-text" id="otaLastChecked">Automatically checks GitHub at boot and every 6 hours. Newer Stable releases always notify Beta users too.</div>
+      </div>
       <div id="updateInfo" style="display:none; padding:10px; border-radius:8px; background:rgba(46,160,67,0.15); border:1px solid var(--success); margin-bottom:12px; font-size:0.82rem; line-height:1.4;"></div>
       <div class="form-group" style="margin-bottom:8px;">
         <label for="otaFile">Manual OTA Firmware Upload (.bin)</label>
@@ -744,9 +767,9 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
     </div>
 
     <div class="card" style="background:rgba(255,255,255,0.02);">
-      <h2>✨ Open Source & Community</h2>
+      <h2>✨ Open Source &amp; Community</h2>
       <div style="font-size:0.82rem; color:var(--text-muted); line-height:1.5; margin-bottom:12px;">
-        🏒 <strong>100% Free & Open Source</strong>: Built for hockey fans everywhere. 3D printable models, schematics, Carrier PCB Gerbers, and firmware are freely available for personal use.<br><br>
+        🏒 <strong>100% Free &amp; Open Source</strong>: Built for hockey fans everywhere. 3D printable models, schematics, Carrier PCB Gerbers, and firmware are freely available for personal use.<br><br>
         🤖 <strong>Proudly Vibe Coded</strong>: Built collaboratively with AI pair programming and physical hardware testing. All source code is open for review and pull requests.
       </div>
       <div class="btn-row">
@@ -756,12 +779,70 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
     </div>
 
     <div class="card">
-      <h2>🛠️ Diagnostics & Maintenance</h2>
-      <div style="font-size:0.82rem; color:var(--text-muted); display:flex; flex-direction:column; gap:6px; margin-bottom:12px;">
-        <div>Device Host / IP: <strong id="diagIp" style="color:var(--text)">--</strong></div>
-        <div>Free Memory: <strong id="diagHeap" style="color:var(--text)">--</strong></div>
+      <h2>🛠️ Diagnostics &amp; Maintenance</h2>
+      <div class="grid-2" style="font-size:0.8rem; margin-bottom:12px;">
+        <div style="background:#11141a; padding:9px 10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem; text-transform:uppercase;">Host / IP</div><strong id="diagIp">--</strong></div>
+        <div style="background:#11141a; padding:9px 10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem; text-transform:uppercase;">Free Memory</div><strong id="diagHeap">--</strong></div>
+        <div style="background:#11141a; padding:9px 10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem; text-transform:uppercase;">Wi-Fi Signal</div><strong id="diagRssi">--</strong></div>
+        <div style="background:#11141a; padding:9px 10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem; text-transform:uppercase;">Uptime</div><strong id="diagUptime">--</strong></div>
       </div>
-      <button type="button" id="btnRestartDevice" style="width:100%; background:rgba(230,57,70,0.15); border:1px solid var(--accent); color:#fff;">🔄 Reboot Goal Light</button>
+      <div class="btn-row">
+        <button type="button" onclick="switchTab('dev')">🧪 Developer &amp; Live Logs</button>
+        <button type="button" id="btnRestartDevice" style="background:rgba(230,57,70,0.15); border:1px solid var(--accent); color:#fff;">🔄 Reboot</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 6: DEVELOPER & DIAGNOSTICS (SUB-VIEW) ==================== -->
+  <div id="tab-dev" class="tab-page">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+      <button type="button" onclick="switchTab('system')" style="flex:none; padding:8px 14px; font-size:0.82rem;">← Back to System</button>
+      <span style="font-size:0.88rem; font-weight:800; color:var(--text);">🧪 Developer &amp; Diagnostics</span>
+    </div>
+
+    <div class="card">
+      <h2><span>🔴 Live Telemetry &amp; Event Stream</span><span id="devStreamPill" class="pill-info">STREAMING</span></h2>
+      <div class="helper-text" style="margin-bottom:10px;">Real-time device event log streamed from <code>/api/telemetry</code> every 1.5s. Includes NHL clock stoppages, game state changes, delay queue countdowns, LED/audio triggers, and OTA checks.</div>
+      <textarea id="devLogBox" class="dev-console" readonly placeholder="Connecting to live stream..."></textarea>
+      <div class="btn-row" style="margin-top:8px;">
+        <button type="button" id="btnToggleTail" class="active-toggle" onclick="toggleDevTail()">⏸️ Pause</button>
+        <button type="button" onclick="reloadFullDevLog()">🔄 Reload</button>
+        <button type="button" onclick="copyDevLog()">📋 Copy</button>
+        <a href="/api/logs" download="goallight-log.txt" style="flex:1; display:flex; align-items:center; justify-content:center; padding:10px; font-size:0.84rem; font-weight:600; border-radius:8px; background:var(--btn-bg); border:1px solid var(--border); color:var(--text); text-decoration:none;">💾 Save</a>
+      </div>
+      <div style="margin-top:10px; padding:10px; background:#11141a; border:1px solid var(--border); border-radius:8px; font-size:0.74rem; color:var(--text-muted);">
+        <div style="font-weight:700; color:var(--text); margin-bottom:4px;">💻 Live Game Terminal / AI Watch Command:</div>
+        <code id="devWatchCmd" style="display:block; word-break:break-all; color:#79c0ff; margin-bottom:6px;">python3 Firmware/scripts/watch_live.py http://goallight.local</code>
+        <button type="button" style="width:100%; padding:7px; font-size:0.76rem;" onclick="copyWatchCmd()">📋 Copy Terminal Watch Command</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>⏱️ Live Clock, Triggers &amp; Hardware State</h2>
+      <div class="grid-2" style="font-size:0.78rem; margin-bottom:10px;">
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">LED ENGINE</div><strong id="devLedMode">--</strong></div>
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">AUDIO DAC</div><strong id="devAudioState">--</strong></div>
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">TV CLOCK &amp; STATE</div><strong id="devClockState">--</strong></div>
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">PENDING DELAY QUEUE</div><strong id="devPendingQueue">None</strong></div>
+      </div>
+      <div class="btn-row">
+        <button type="button" onclick="forceNhlPoll()">🔄 Force NHL Poll Now</button>
+        <button type="button" onclick="copyDevTelemetryJson()">📋 Copy Telemetry JSON</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🩺 System Health &amp; Recovery</h2>
+      <div class="grid-2" style="font-size:0.78rem; margin-bottom:12px;">
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">FIRMWARE</div><strong id="devFwVer">--</strong></div>
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">FREE / MIN HEAP</div><strong id="devHeapStats">--</strong></div>
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">IP &amp; SIGNAL</div><strong id="devNetStats">--</strong></div>
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">LED GEOMETRY</div><strong id="devLedGeom">--</strong></div>
+      </div>
+      <div class="btn-row">
+        <button type="button" onclick="btnCheckUpdate.click(); switchTab('system');">🔍 Check GitHub Updates</button>
+        <button type="button" style="background:rgba(230,57,70,0.16); border-color:var(--accent); color:#ffb3b8;" onclick="factoryResetDevice()">⚠️ Factory Reset</button>
+      </div>
     </div>
   </div>
 </div>
@@ -842,9 +923,12 @@ window.switchTab = function(targetTab) {
     stopAlignmentTest();
   }
   currentTab = targetTab;
-  navTabs.forEach(t => t.classList.toggle('active', t.getAttribute('data-tab') === targetTab));
+  const activeNav = (targetTab === 'dev') ? 'system' : targetTab;
+  navTabs.forEach(t => t.classList.toggle('active', t.getAttribute('data-tab') === activeNav));
   tabPages.forEach(p => p.classList.toggle('active', p.id === 'tab-' + targetTab));
-  if (targetTab === 'sync' && typeof fetchDeviceLog === 'function') fetchDeviceLog();
+  if (targetTab === 'dev') startDevTail();
+  else stopDevTail();
+  scheduleVisualiser();
 };
 
 navTabs.forEach(tab => {
@@ -960,7 +1044,8 @@ function getLayoutTotal(g) {
   return g.ringLeds + g.spiralLeds;
 }
 
-const FACE_LABELS = ['🔴 45° Front-Right', '🟢 135° Back-Right', '🔵 225° Back-Left', '🟣 315° Front-Left'];
+const STRIP_BADGES = ['🔴 #1', '🟢 #2', '🔵 #3', '🟣 #4'];
+const FACE_LABELS = ['↗ 45° Front-Right', '↘ 135° Back-Right', '↙ 225° Back-Left', '↖ 315° Front-Left'];
 
 function renderStripMappingRows() {
   const container = document.getElementById('stripMappingRows');
@@ -971,7 +1056,7 @@ function renderStripMappingRows() {
     const pos = geomState.stripPos[seg];
     const isTopDown = !!geomState.stripDir[seg];
     html += `<div class="strip-row">
-      <button type="button" class="strip-id-btn ${isFocused ? 'active-toggle' : ''}" onclick="toggleStripIdentify(${seg})">${isFocused ? '⏹️ #' + (seg + 1) : '👁️ #' + (seg + 1)}</button>
+      <button type="button" class="strip-id-btn ${isFocused ? 'active-toggle' : ''}" onclick="toggleStripIdentify(${seg})">${isFocused ? '⏹️ ' + STRIP_BADGES[seg] : STRIP_BADGES[seg]}</button>
       <select class="strip-pos-sel" onchange="onStripPosChange(${seg}, this.value)">`;
     for (let f = 0; f < 4; f++) {
       html += `<option value="${f}" ${pos === f ? 'selected' : ''}>${FACE_LABELS[f]}</option>`;
@@ -1384,16 +1469,153 @@ window.syncToTimelinePlay = function(i) {
   tickTvClock();
 };
 
-window.fetchDeviceLog = function() {
-  const b = document.getElementById('deviceLogBox');
-  if (b) b.value = 'Fetching telemetry logs from device...';
-  fetch('/api/logs').then(r => r.text()).then(t => { if (b) b.value = t; }).catch(e => { if (b) b.value = 'Log error: ' + e; });
+// ==================== DEVELOPER TOOLS & LIVE LOG STREAM ====================
+let devLastSeq = 0;
+let devTailEnabled = true;
+let devPollTimer = null;
+let lastTelemetrySnap = null;
+const DEV_MAX_LOG_LINES = 250;
+
+function formatUptime(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  if (h > 0) return `${h}h ${m}m ${r}s`;
+  if (m > 0) return `${m}m ${r}s`;
+  return `${r}s`;
+}
+
+function formatLogItem(it) {
+  const sec = Math.floor((it.ms || 0) / 1000);
+  const hh = String(Math.floor(sec / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+  const ss = String(sec % 60).padStart(2, '0');
+  return `[+${hh}:${mm}:${ss} #${it.seq}] ${it.text}`;
+}
+
+function updateDevTelemetryUI(t) {
+  lastTelemetrySnap = t;
+  const sys = t.system || {};
+  const gm = t.game || {};
+  const pend = t.pending || {};
+
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt('devLedMode', sys.ledMode || '--');
+  setTxt('devAudioState', sys.audioPlaying ? `Playing Track #${sys.audioTrack}` : 'Idle');
+  const gClock = (gm.state === 'LIVE')
+    ? `P${gm.period} ${gm.inIntermission ? 'INT' : gm.timeRemaining} (${gm.running ? 'RUN' : 'STOP'})`
+    : (gm.state || 'IDLE');
+  setTxt('devClockState', gClock);
+
+  const q = [];
+  if (pend.goalMs >= 0) q.push(`Goal ${(pend.goalMs / 1000).toFixed(1)}s`);
+  if (pend.opponentMs >= 0) q.push(`Opp ${(pend.opponentMs / 1000).toFixed(1)}s`);
+  if (pend.powerPlayMs >= 0) q.push(`PP ${(pend.powerPlayMs / 1000).toFixed(1)}s`);
+  if (pend.periodMs >= 0) q.push(`Period ${(pend.periodMs / 1000).toFixed(1)}s`);
+  if (pend.intermissionMs >= 0) q.push(`Interm(${pend.intermissionTarget ? 'ON' : 'OFF'}) ${(pend.intermissionMs / 1000).toFixed(1)}s`);
+  setTxt('devPendingQueue', q.length ? q.join(' • ') : 'None');
+
+  setTxt('devFwVer', `v${sys.version || '?'} • Up ${formatUptime(sys.uptimeSec)}`);
+  setTxt('devHeapStats', `${Math.round((sys.freeHeap || 0) / 1024)} KB / min ${Math.round((sys.minFreeHeap || 0) / 1024)} KB`);
+  setTxt('devNetStats', `${sys.ip || '--'} (${sys.rssi || 0} dBm)`);
+  const lNames = ['Ring', '4 Strips', 'Spiral', 'Ring+4Strips', 'Ring+Spiral'];
+  setTxt('devLedGeom', `${lNames[sys.ledLayout] || 'LED'} (${sys.numLeds || 0} px)`);
+
+  if (Array.isArray(t.logs) && t.logs.length > 0) {
+    const box = document.getElementById('devLogBox');
+    if (box) {
+      const existing = box.value ? box.value.split('\n').filter(Boolean) : [];
+      t.logs.forEach(it => existing.push(formatLogItem(it)));
+      const trimmed = existing.slice(-DEV_MAX_LOG_LINES);
+      const nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
+      box.value = trimmed.join('\n') + (trimmed.length ? '\n' : '');
+      if (nearBottom) box.scrollTop = box.scrollHeight;
+    }
+  }
+  if (typeof t.lastSeq === 'number' && t.lastSeq > devLastSeq) {
+    devLastSeq = t.lastSeq;
+  }
+}
+
+function pollDevTelemetry() {
+  if (currentTab !== 'dev' || !devTailEnabled) return;
+  fetch('/api/telemetry?since=' + devLastSeq)
+    .then(r => r.json())
+    .then(updateDevTelemetryUI)
+    .catch(() => {});
+}
+
+function startDevTail() {
+  stopDevTail();
+  devTailEnabled = true;
+  const btn = document.getElementById('btnToggleTail');
+  if (btn) { btn.textContent = '⏸️ Pause'; btn.classList.add('active-toggle'); }
+  const pill = document.getElementById('devStreamPill');
+  if (pill) pill.textContent = 'STREAMING';
+  pollDevTelemetry();
+  devPollTimer = setInterval(pollDevTelemetry, 1500);
+}
+
+function stopDevTail() {
+  if (devPollTimer) { clearInterval(devPollTimer); devPollTimer = null; }
+}
+
+window.toggleDevTail = function() {
+  devTailEnabled = !devTailEnabled;
+  const btn = document.getElementById('btnToggleTail');
+  const pill = document.getElementById('devStreamPill');
+  if (devTailEnabled) {
+    if (btn) { btn.textContent = '⏸️ Pause'; btn.classList.add('active-toggle'); }
+    if (pill) pill.textContent = 'STREAMING';
+    pollDevTelemetry();
+    if (!devPollTimer) devPollTimer = setInterval(pollDevTelemetry, 1500);
+  } else {
+    if (btn) { btn.textContent = '▶️ Resume'; btn.classList.remove('active-toggle'); }
+    if (pill) pill.textContent = 'PAUSED';
+  }
 };
 
-window.copyDeviceLog = function() {
-  const b = document.getElementById('deviceLogBox');
+window.reloadFullDevLog = function() {
+  devLastSeq = 0;
+  const box = document.getElementById('devLogBox');
+  if (box) box.value = '';
+  fetch('/api/telemetry?since=0').then(r => r.json()).then(updateDevTelemetryUI).catch(console.error);
+};
+
+window.copyDevLog = function() {
+  const b = document.getElementById('devLogBox');
   if (!b || !b.value) return;
-  copyToClipboard(b.value).then(() => showToast('📋 Telemetry log copied!'));
+  copyToClipboard(b.value).then(() => showToast('📋 Live log copied!'));
+};
+
+window.copyWatchCmd = function() {
+  const c = document.getElementById('devWatchCmd');
+  if (!c) return;
+  copyToClipboard(c.textContent).then(() => showToast('📋 Watch command copied!'));
+};
+
+window.forceNhlPoll = function() {
+  fetch('/api/nhl-poll', { method: 'POST' })
+    .then(() => {
+      showToast('🔄 NHL poll triggered');
+      setTimeout(() => { if (currentTab === 'dev') pollDevTelemetry(); }, 1000);
+    })
+    .catch(() => showToast('⚠️ Poll request failed'));
+};
+
+window.copyDevTelemetryJson = function() {
+  const txt = JSON.stringify(lastTelemetrySnap || {}, null, 2);
+  copyToClipboard(txt).then(() => showToast('📋 Live telemetry JSON copied!'));
+};
+
+window.factoryResetDevice = function() {
+  if (!confirm('⚠️ Factory Reset erases all Wi-Fi and LED settings and reboots into Setup Mode. Continue?')) return;
+  if (!confirm('Are you 100% sure you want to wipe NVS configuration?')) return;
+  fetch('/api/factory-reset', { method: 'POST' })
+    .then(() => {
+      showToast('⚠️ Resetting to factory defaults...');
+      setTimeout(() => window.location.reload(), 4000);
+    })
+    .catch(() => showToast('❌ Reset request failed'));
 };
 
 let lastPlayTracker = { text: '', detectedTime: 0 };
@@ -1690,8 +1912,93 @@ function renderCanvasWithState(ctx, w, h, pts, getColor) {
   }
 }
 
-let previewStep = 0;
+// ==================== ANIMATION SPEEDS (13 SLOTS, 25..250%) ====================
+let animSpeed = [100,100,100,100,100,100,100,100,100,100,100,100,100];
+
+function getIdleSpeedSlot() {
+  const ie = parseInt(document.getElementById('idleEffect').value, 10);
+  if (ie === 1) return 10;
+  if (ie === 3) return 11;
+  if (ie === 4) return 12;
+  return -1;
+}
+
+function getGoalSpeedSlot() {
+  const eff = parseInt(document.getElementById('effectSelect').value, 10);
+  return (eff >= 0 && eff <= 4) ? eff : 0;
+}
+
+function getEventSpeedSlot(evName) {
+  if (evName === 'goal') {
+    const simEff = parseInt(document.getElementById('simEffectSelect').value, 10);
+    return (simEff >= 0 && simEff <= 4) ? simEff : 0;
+  }
+  if (evName === 'opponent') return 5;
+  if (evName === 'powerplay') return 6;
+  if (evName === 'buzzer') return 7;
+  if (evName === 'intermission') return 8;
+  if (evName === 'win') return 9;
+  return 0;
+}
+
+function formatSpeedMultiplier(pct) {
+  return (pct / 100).toFixed(2) + '×';
+}
+
+function bindSpeedSlider(sliderId, labelId, getSlotFn) {
+  const sl = document.getElementById(sliderId);
+  const lbl = document.getElementById(labelId);
+  if (!sl || !lbl) return;
+  sl.addEventListener('input', () => {
+    const slot = getSlotFn();
+    const val = Math.max(25, Math.min(250, parseInt(sl.value, 10) || 100));
+    if (slot >= 0 && slot < animSpeed.length) animSpeed[slot] = val;
+    lbl.textContent = formatSpeedMultiplier(val);
+  });
+}
+
+function syncSpeedSlidersFromState() {
+  const pairs = [
+    ['goalSpeedSlider', 'goalSpeedVal', getGoalSpeedSlot],
+    ['oppSpeedSlider', 'oppSpeedVal', () => 5],
+    ['ppSpeedSlider', 'ppSpeedVal', () => 6],
+    ['buzzSpeedSlider', 'buzzSpeedVal', () => 7],
+    ['intermSpeedSlider', 'intermSpeedVal', () => 8],
+    ['winSpeedSlider', 'winSpeedVal', () => 9],
+    ['idleSpeedSlider', 'idleSpeedVal', getIdleSpeedSlot]
+  ];
+  pairs.forEach(([sId, lId, fn]) => {
+    const slot = fn();
+    const sl = document.getElementById(sId);
+    const lbl = document.getElementById(lId);
+    if (sl && lbl && slot >= 0) {
+      const val = animSpeed[slot] || 100;
+      sl.value = val;
+      lbl.textContent = formatSpeedMultiplier(val);
+    }
+  });
+  const idleGrp = document.getElementById('idleSpeedGroup');
+  if (idleGrp) idleGrp.style.display = (getIdleSpeedSlot() >= 0) ? 'block' : 'none';
+}
+
+bindSpeedSlider('goalSpeedSlider', 'goalSpeedVal', getGoalSpeedSlot);
+bindSpeedSlider('oppSpeedSlider', 'oppSpeedVal', () => 5);
+bindSpeedSlider('ppSpeedSlider', 'ppSpeedVal', () => 6);
+bindSpeedSlider('buzzSpeedSlider', 'buzzSpeedVal', () => 7);
+bindSpeedSlider('intermSpeedSlider', 'intermSpeedVal', () => 8);
+bindSpeedSlider('winSpeedSlider', 'winSpeedVal', () => 9);
+bindSpeedSlider('idleSpeedSlider', 'idleSpeedVal', getIdleSpeedSlot);
+
+document.getElementById('effectSelect').addEventListener('change', syncSpeedSlidersFromState);
+document.getElementById('idleEffect').addEventListener('change', syncSpeedSlidersFromState);
+
+function scaledNowMs(nowMs, slot) {
+  const pct = (slot >= 0 && slot < animSpeed.length) ? (animSpeed[slot] || 100) : 100;
+  return nowMs * (pct / 100);
+}
+
 let rafId = null;
+let lastCaptionUpdate = 0;
 
 function needsVisualiserLoop() {
   if (document.hidden) return false;
@@ -1708,11 +2015,17 @@ function scheduleVisualiser() {
   }
 }
 
+function candlePseudo(tick, idx) {
+  const x = Math.sin(tick * 12.9898 + idx * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
 function renderAllVisualisers() {
   rafId = null;
   if (!needsVisualiserLoop()) return;
 
   readGeomFromUI();
+  const nowMs = performance.now();
   const teamHex = getTeamColourHex(teamSelect.value);
   const isClassicRed = document.getElementById('chkGoalClassicRed').checked;
   const goalHex = isClassicRed ? '#e63946' : teamHex;
@@ -1724,10 +2037,10 @@ function renderAllVisualisers() {
       const pts = buildPreviewPoints(ringCanvas.width, ringCanvas.height, geomState);
 
       if (alignActive) {
-        const cwSweep = ((previewStep / 2.2) % 32) / 32;
-        const riseH = ((previewStep / 2.2) % 24) / 23;
+        const cwSweep = (nowMs / 1440) % 1.0;
+        const riseH = (nowMs / 1080) % 1.0;
         const isStrips4 = (geomState.ledLayout === 1 || geomState.ledLayout === 3);
-        const FACE_HEX = ['#ff2020', '#20ff40', '#288cff', '#d23cff'];
+        const STRIP_HEX = ['#ff2020', '#20ff40', '#288cff', '#d23cff'];
         renderCanvasWithState(ctx, ringCanvas.width, ringCanvas.height, pts, (p) => {
           if (p.zone === 0) {
             if (alignSubMode === 2 || (isStrips4 && alignStripFocus >= 0)) return { fill: '#22262d', alpha: 0.1 };
@@ -1738,13 +2051,15 @@ function renderAllVisualisers() {
           } else {
             if (alignSubMode === 1) return { fill: '#22262d', alpha: 0.1 };
             if (isStrips4) {
-              if (alignStripFocus >= 0 && p.segIdx !== alignStripFocus) return { fill: '#22262d', alpha: 0.08 };
+              const s = p.segIdx & 3;
+              const sHex = STRIP_HEX[s] || '#ff2020';
+              if (alignStripFocus >= 0 && s !== alignStripFocus) return { fill: '#22262d', alpha: 0.08 };
               if (p.localIdx === 0) {
-                return { fill: (alignStripFocus >= 0) ? '#ffffff' : (FACE_HEX[p.faceIdx & 3] || '#ff2020'), alpha: 1.0 };
+                return { fill: (alignStripFocus >= 0) ? '#ffffff' : sHex, alpha: 1.0 };
               }
               const hd = Math.abs(p.height - riseH);
               if (hd < 0.18) return { fill: '#ffaa00', alpha: 0.35 + 0.65 * (1 - hd / 0.18) };
-              return { fill: '#3b4a5e', alpha: 0.25 };
+              return { fill: sHex, alpha: 0.18 };
             } else {
               if (p.height <= 0.22) {
                 if (circDist(p.angle, 0.0) < 0.065) return { fill: '#ff2020', alpha: 1.0 };
@@ -1759,22 +2074,23 @@ function renderAllVisualisers() {
       } else {
         const idleEffRaw = parseInt(document.getElementById('idleEffect').value, 10);
         const idleEff = isNaN(idleEffRaw) ? 1 : idleEffRaw;
-        const headAngle = ((previewStep / 4) % 24) / 24;
+        const headAngle = (scaledNowMs(nowMs, 12) / 2160) % 1.0;
+        const breatheVal = (Math.exp(Math.sin((scaledNowMs(nowMs, 10) / 2200) * Math.PI)) - 0.36787944) * (108 / 255);
+        const candleTick = Math.floor(scaledNowMs(nowMs, 11) / 70);
         renderCanvasWithState(ctx, ringCanvas.width, ringCanvas.height, pts, (p) => {
           if (idleEff === 0) return { fill: '#333333', alpha: 0.08 };
-          if (idleEff === 1) return { fill: teamHex, alpha: 0.15 + 0.68 * (Math.sin(previewStep * 0.05) + 1) / 2 };
-          if (idleEff === 2) return { fill: teamHex, alpha: 0.72 };
+          if (idleEff === 1) return { fill: teamHex, alpha: Math.max(0.08, Math.min(1.0, breatheVal)) };
+          if (idleEff === 2) return { fill: teamHex, alpha: 0.78 };
           if (idleEff === 3) {
-            const f = Math.sin(previewStep * 0.18 + p.localIdx * 2.1) + Math.sin(previewStep * 0.35 + p.localIdx * 4.7);
-            return { fill: '#ff7700', alpha: 0.22 + 0.65 * ((f + 2) / 4) };
+            return { fill: teamHex, alpha: 0.14 + 0.78 * candlePseudo(candleTick, p.localIdx) };
           }
           const d = circDist(p.angle, headAngle);
-          return { fill: teamHex, alpha: d < 0.06 ? 0.95 : (d < 0.15 ? 0.35 : 0.08) };
+          return { fill: teamHex, alpha: d < 0.05 ? 0.85 : (d < 0.14 ? 0.28 : 0.06) };
         });
       }
 
       const cap = document.getElementById('previewCaption');
-      if (cap && previewStep % 15 === 0) {
+      if (cap && nowMs - lastCaptionUpdate > 350) {
         const names = ['Ring Only', '4 Parallel Strips', 'Center Rod Spiral', 'Ring + 4 Strips', 'Ring + Spiral'];
         cap.textContent = alignActive
           ? `${names[geomState.ledLayout]} • LIVE ALIGNMENT ACTIVE`
@@ -1792,52 +2108,67 @@ function renderAllVisualisers() {
     };
 
     if (activeDrawers.goal) {
-      const effect = parseInt(document.getElementById('effectSelect').value, 10) || 0;
-      const beamAngle = ((previewStep / 2.5) % 24) / 24;
+      const effect = getGoalSpeedSlot();
+      const tMs = scaledNowMs(nowMs, effect);
+      const beamAngle = (tMs / 840) % 1.0;
+      const strobeStep = Math.floor(tMs / 45) % 24;
+      const breatheAlpha = (Math.exp(Math.sin((tMs / 350) * Math.PI)) - 0.36787944) * (108 / 255);
+      const sirenStep = Math.floor(tMs / 60) % 12;
+      const hbCycle = tMs % 900;
+      let hbInt = 0.06;
+      if (hbCycle < 180) hbInt = Math.sin((hbCycle / 180) * Math.PI);
+      else if (hbCycle >= 240 && hbCycle < 420) hbInt = Math.sin(((hbCycle - 240) / 180) * Math.PI);
+
       drawDrawer('canvas-goal', (p) => {
         if (effect === 0) {
           const d = circDist(p.angle, beamAngle);
-          return { fill: d < 0.055 ? '#ffffff' : goalHex, alpha: d < 0.2 ? Math.max(0.15, 1.0 - (d / 0.2) * 0.85) : 0.08 };
+          return { fill: d < 0.055 ? '#ffffff' : goalHex, alpha: d < 0.2 ? Math.max(0.12, 1.0 - (d / 0.2) * 0.85) : 0.06 };
         } else if (effect === 1) {
-          const flash = (previewStep % 4 < 2);
-          return { fill: (previewStep % 8 < 4) ? '#ffffff' : goalHex, alpha: flash ? 1.0 : 0.08 };
+          const flash = (strobeStep % 2 === 0);
+          const phase = Math.floor(strobeStep / 4) % 3;
+          const col = (phase === 0) ? '#ffffff' : (phase === 1 ? goalHex : (p.angle < 0.5 ? '#ffffff' : goalHex));
+          return { fill: col, alpha: flash ? 1.0 : 0.08 };
         } else if (effect === 2) {
-          return { fill: goalHex, alpha: 0.15 + 0.85 * (Math.sin(previewStep * 0.12) + 1) / 2 };
+          return { fill: goalHex, alpha: Math.max(0.1, Math.min(1.0, breatheAlpha)) };
         } else if (effect === 3) {
           const isSideA = p.angle < 0.5;
-          const sideA = ((previewStep % 16) < 8);
-          const flashOn = (previewStep % 4 < 2);
+          const sideA = (sirenStep < 6);
+          const flashOn = (sirenStep % 2 === 0);
           return { fill: isSideA ? goalHex : '#ffffff', alpha: (flashOn && (sideA === isSideA)) ? 1.0 : 0.08 };
         }
-        const sub = previewStep % 24;
-        return { fill: goalHex, alpha: (sub < 3 || (sub >= 6 && sub < 9)) ? 1.0 : 0.08 };
+        return { fill: goalHex, alpha: Math.max(0.08, hbInt) };
       });
     }
     if (activeDrawers.opponent) {
-      drawDrawer('canvas-opponent', () => ({ fill: '#ff9800', alpha: (previewStep % 8 < 4) ? 0.95 : 0.12 }));
+      const on = (Math.floor(scaledNowMs(nowMs, 5) / 140) % 2) === 0;
+      drawDrawer('canvas-opponent', () => ({ fill: '#ff8c00', alpha: on ? 0.92 : 0.1 }));
     }
     if (activeDrawers.powerplay) {
-      const lead = ((previewStep / 2) % 24) / 24;
+      const lead = (scaledNowMs(nowMs, 6) / 1080) % 1.0;
       drawDrawer('canvas-powerplay', (p) => {
-        const hit = circDist(p.angle, lead) < 0.1;
-        return { fill: hit ? '#ffd700' : teamHex, alpha: hit ? 1.0 : 0.25 };
+        const hit = circDist(p.angle, lead) < 0.09 || (p.zone === 1 && Math.abs(p.height - lead) < 0.14);
+        return { fill: hit ? '#ffb400' : teamHex, alpha: hit ? 1.0 : 0.26 };
       });
     }
     if (activeDrawers.buzzer) {
-      drawDrawer('canvas-buzzer', () => ({ fill: (previewStep % 6 < 3) ? '#ff2222' : '#ffffff', alpha: (previewStep % 3 === 0) ? 1.0 : 0.08 }));
+      const bzStep = Math.floor(scaledNowMs(nowMs, 7) / 55) % 12;
+      const bzOn = (bzStep % 2 === 0);
+      drawDrawer('canvas-buzzer', () => ({ fill: (bzStep < 6) ? '#ff2222' : '#ffffff', alpha: bzOn ? 1.0 : 0.08 }));
     }
     if (activeDrawers.intermission) {
-      drawDrawer('canvas-intermission', () => ({ fill: '#38bdf8', alpha: 0.18 + 0.55 * (Math.sin(previewStep * 0.04) + 1) / 2 }));
+      const iAlpha = (Math.exp(Math.sin((scaledNowMs(nowMs, 8) / 3200) * Math.PI)) - 0.36787944) * (108 / 255);
+      drawDrawer('canvas-intermission', () => ({ fill: '#38bdf8', alpha: Math.max(0.12, Math.min(0.75, iAlpha)) }));
     }
     if (activeDrawers.win) {
+      const baseHue = (scaledNowMs(nowMs, 9) / 6400) % 1.0;
       drawDrawer('canvas-win', (p) => {
-        const hue = (previewStep * 5 + (p.angle + p.height * 0.25) * 360) % 360;
+        const hue = ((baseHue + p.angle + p.height * 0.25) * 360) % 360;
         return { fill: `hsl(${hue}, 100%, 55%)`, alpha: 0.95 };
       });
     }
   }
 
-  previewStep++;
+  if (nowMs - lastCaptionUpdate > 350) lastCaptionUpdate = nowMs;
   rafId = requestAnimationFrame(renderAllVisualisers);
 }
 
@@ -1983,6 +2314,16 @@ function applyConfigToUI(cfg) {
   document.getElementById('chkWin').checked = !!cfg.alertWin;
   if (cfg.alertWinSound !== undefined) document.getElementById('chkWinSound').checked = !!cfg.alertWinSound;
   if (cfg.broadcastDelay !== undefined) updateDelayDisplays(cfg.broadcastDelay);
+  if (Array.isArray(cfg.animSpeed)) {
+    for (let i = 0; i < 13 && i < cfg.animSpeed.length; i++) {
+      animSpeed[i] = Math.max(25, Math.min(250, parseInt(cfg.animSpeed[i], 10) || 100));
+    }
+  }
+  syncSpeedSlidersFromState();
+  const otaChSel = document.getElementById('otaChannelSelect');
+  if (otaChSel && cfg.otaBetaChannel !== undefined) {
+    otaChSel.value = cfg.otaBetaChannel ? '1' : '0';
+  }
   if (cfg.ssid) { savedSsid = cfg.ssid; wifiSsid.value = cfg.ssid; }
   if (cfg.apPass !== undefined) apPass.value = cfg.apPass;
   wifiPass.value = '';
@@ -2162,7 +2503,16 @@ function refreshStatus() {
     if (s.system) {
       if (s.system.version) document.getElementById('curVer').textContent = 'v' + s.system.version;
       if (s.system.freeHeap) document.getElementById('diagHeap').textContent = `${Math.round(s.system.freeHeap / 1024)} KB`;
-      document.getElementById('diagIp').textContent = window.location.hostname;
+      document.getElementById('diagIp').textContent = s.system.ip || window.location.hostname;
+      const rssiEl = document.getElementById('diagRssi');
+      if (rssiEl) rssiEl.textContent = s.system.rssi ? `${s.system.rssi} dBm` : (s.system.isApMode ? 'AP Mode' : '--');
+      const upEl = document.getElementById('diagUptime');
+      if (upEl) upEl.textContent = formatUptime(s.system.uptimeSec || 0);
+      const wcEl = document.getElementById('devWatchCmd');
+      if (wcEl) {
+        const hostBase = window.location.origin || ('http://' + (s.system.hostname || window.location.hostname));
+        wcEl.textContent = `python3 Firmware/scripts/watch_live.py ${hostBase}`;
+      }
       if (s.system.hostname) {
         deviceMacHostname = s.system.hostname;
         const lbl = document.getElementById('lblMdnsUrl');
@@ -2172,6 +2522,7 @@ function refreshStatus() {
         }
       }
     }
+    if (s.ota) renderOtaUpdateState(s.ota, s.system ? s.system.version : '');
   }).catch(() => {});
 }
 setInterval(tickTvClock, 250);
@@ -2195,11 +2546,14 @@ if (simEvent && simEffectGroup) {
 }
 
 document.getElementById('btnRunSimTest').onclick = () => {
+  const evName = simEvent ? simEvent.value : 'goal';
+  const spdSlot = getEventSpeedSlot(evName);
   fetch('/api/test', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
-      event: simEvent ? simEvent.value : 'goal',
+      event: evName,
       effect: simEffect ? (parseInt(simEffect.value, 10) || 0) : 0,
+      speed: animSpeed[spdSlot] || 100,
       light: document.getElementById('chkSimLights').checked,
       horn: document.getElementById('chkSimHorn').checked,
       display: document.getElementById('chkSimDisplay').checked
@@ -2282,6 +2636,8 @@ document.getElementById('btnSave').onclick = () => {
     alertWin: document.getElementById('chkWin').checked,
     alertWinSound: document.getElementById('chkWinSound').checked,
     broadcastDelay: liveClockState.delaySec || 0,
+    animSpeed: animSpeed.slice(0, 13),
+    otaBetaChannel: document.getElementById('otaChannelSelect').value === '1',
     ssid: targetSsid,
     pass: wifiPass.value,
     apPass: apPass.value
@@ -2354,24 +2710,114 @@ const otaProgress = document.getElementById('otaProgress');
 const otaBar = document.getElementById('otaBar');
 const otaText = document.getElementById('otaText');
 
-function parseSemVer(vStr) {
-  if (!vStr) return [0, 0, 0, 0];
-  const parts = vStr.replace(/^v/i, '').trim().split(/[\.-]/).map(p => parseInt(p, 10) || 0);
-  while (parts.length < 4) parts.push(0);
-  return parts;
+function splitSemVer(vStr) {
+  if (!vStr) return { core: [0,0,0,0], pre: '' };
+  const cleaned = vStr.replace(/^v/i, '').trim();
+  const dashIdx = cleaned.indexOf('-');
+  const coreStr = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned;
+  const pre = dashIdx >= 0 ? cleaned.slice(dashIdx + 1) : '';
+  const core = coreStr.split('.').map(p => parseInt(p, 10) || 0);
+  while (core.length < 4) core.push(0);
+  return { core, pre };
 }
 function compareVersions(vA, vB) {
-  const pA = parseSemVer(vA), pB = parseSemVer(vB);
-  for (let i = 0; i < Math.max(pA.length, pB.length); i++) {
-    if ((pA[i] || 0) > (pB[i] || 0)) return 1;
-    if ((pA[i] || 0) < (pB[i] || 0)) return -1;
+  const a = splitSemVer(vA), b = splitSemVer(vB);
+  for (let i = 0; i < Math.max(a.core.length, b.core.length); i++) {
+    if ((a.core[i] || 0) > (b.core[i] || 0)) return 1;
+    if ((a.core[i] || 0) < (b.core[i] || 0)) return -1;
   }
-  return 0;
+  // Equal numeric versions: Stable (empty pre) > Beta / Pre-release
+  if (!a.pre && b.pre) return 1;
+  if (a.pre && !b.pre) return -1;
+  if (a.pre === b.pre) return 0;
+  return a.pre > b.pre ? 1 : -1;
 }
 
-btnCheckUpdate.onclick = () => {
-  btnCheckUpdate.textContent = 'Checking...';
-  const includeBeta = document.getElementById('chkIncludeBeta').checked;
+let cloudOtaPolling = false;
+function renderUpdatePrompt(latestTag, assetUrl, htmlUrl, isBeta, notesHtml) {
+  updateInfo.style.display = 'block';
+  updateInfo.style.borderColor = '#e63946';
+  updateInfo.style.background = 'rgba(230,57,70,0.15)';
+  updateInfo.innerHTML = `<strong>✨ ${isBeta ? '🧪 Beta Update' : '🚀 New Stable Release'} Available: ${latestTag}</strong><br>` +
+    `${notesHtml}<br><br>` +
+    `<button type="button" id="btn1ClickUpdate" class="primary" style="width:100%; margin-bottom:8px;">⚡ 1-Click Direct Install (${latestTag})</button>` +
+    `<details style="font-size:0.78rem; color:var(--text-muted);"><summary style="cursor:pointer; color:#58a6ff;">Manual Download</summary><div style="margin-top:8px;">` +
+    `<a href="${assetUrl}" target="_blank" style="display:inline-block; padding:5px 10px; background:var(--btn-bg); border:1px solid var(--border); color:var(--text); border-radius:6px; text-decoration:none; font-size:0.75rem; margin-right:8px;">📥 Download firmware.bin</a>` +
+    `<a href="${htmlUrl || 'https://github.com/RevelRob/NHLGoalLight'}" target="_blank" style="color:#58a6ff; text-decoration:underline; font-size:0.75rem;">View on GitHub</a></div></details>`;
+
+  const btn1Click = document.getElementById('btn1ClickUpdate');
+  if (btn1Click) {
+    btn1Click.onclick = () => {
+      if (!confirm(`Install ${latestTag} directly on the Goal Light?`)) return;
+      cloudOtaPolling = true;
+      btn1Click.disabled = true;
+      updateInfo.innerHTML = `<strong>⚡ Installing ${latestTag} from Cloud...</strong><br>` +
+        `<span id="cloudStatusText" style="font-size:0.82rem; color:var(--text-muted);">Connecting...</span><br><br>` +
+        `<div style="background:var(--border); border-radius:6px; height:12px; overflow:hidden;"><div id="cloudBar" style="background:var(--accent); height:100%; width:0%; transition:width 0.3s ease;"></div></div>`;
+      fetch('/api/ota-cloud', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ url: assetUrl })
+      }).then(res => res.json()).then(data => {
+        if (!data.success) throw new Error(data.message || 'Cloud OTA failed to start');
+        let errCount = 0;
+        const pollInterval = setInterval(() => {
+          fetch('/api/ota-status').then(r => r.json()).then(st => {
+            errCount = 0;
+            const cb = document.getElementById('cloudBar');
+            const stText = document.getElementById('cloudStatusText');
+            if (cb) cb.style.width = st.percent + '%';
+            if (stText) stText.textContent = st.totalBytes > 0
+              ? `${st.message} (${st.percent}%, ${Math.round(st.bytesWritten / 1024)} KB / ${Math.round(st.totalBytes / 1024)} KB)`
+              : (st.message || 'Updating...');
+            if (st.success) {
+              clearInterval(pollInterval);
+              if (cb) cb.style.background = 'var(--success)';
+              if (stText) stText.innerHTML = '<strong>✅ Flash verified! Rebooting Goal Light...</strong>';
+              setTimeout(() => window.location.reload(), 6000);
+            } else if (st.failed) {
+              clearInterval(pollInterval);
+              cloudOtaPolling = false;
+              if (cb) cb.style.background = '#e63946';
+              if (stText) stText.innerHTML = `<span style="color:#ff7b72;">❌ Update failed: ${st.message}</span>`;
+            }
+          }).catch(() => {
+            errCount++;
+            if (errCount >= 6) { clearInterval(pollInterval); window.location.reload(); }
+          });
+        }, 700);
+      }).catch(err => { cloudOtaPolling = false; alert('Cloud OTA error: ' + err); });
+    };
+  }
+}
+
+function renderOtaUpdateState(ota, curVer) {
+  if (cloudOtaPolling || !ota) return;
+  const navDot = document.getElementById('navUpdateDot');
+  const chSel = document.getElementById('otaChannelSelect');
+  const lastEl = document.getElementById('otaLastChecked');
+  if (chSel && document.activeElement !== chSel && ota.betaChannel !== undefined) {
+    chSel.value = ota.betaChannel ? '1' : '0';
+  }
+  if (lastEl) {
+    if (ota.checking) lastEl.textContent = 'Checking GitHub Releases in background...';
+    else if (ota.checkedOnce) lastEl.textContent = `Last background check: ${formatUptime(ota.lastCheckAgeSec || 0)} ago • Auto-checks every 6h.`;
+  }
+  if (navDot) navDot.classList.toggle('visible', !!ota.updateAvailable);
+
+  if (ota.updateAvailable && ota.latestTag) {
+    renderUpdatePrompt(
+      ota.latestTag,
+      ota.assetUrl,
+      ota.htmlUrl,
+      !!ota.isPrerelease,
+      `Automatic background check found ${ota.latestTag} (installed: v${curVer || '?'}).`
+    );
+  }
+}
+
+function runBrowserGithubFallbackCheck() {
+  const chSel = document.getElementById('otaChannelSelect');
+  const includeBeta = chSel ? (chSel.value === '1') : false;
   const checkPagesManifest = () => fetch('https://revelrob.github.io/NHLGoalLight/manifest.json?t=' + Date.now())
     .then(r => { if (!r.ok) throw new Error('No manifest'); return r.json(); })
     .then(man => ({
@@ -2382,7 +2828,7 @@ btnCheckUpdate.onclick = () => {
     }));
 
   const githubUrl = includeBeta
-    ? 'https://api.github.com/repos/RevelRob/NHLGoalLight/releases'
+    ? 'https://api.github.com/repos/RevelRob/NHLGoalLight/releases?per_page=10'
     : 'https://api.github.com/repos/RevelRob/NHLGoalLight/releases/latest';
 
   fetch(githubUrl)
@@ -2401,68 +2847,21 @@ btnCheckUpdate.onclick = () => {
     })
     .catch(() => checkPagesManifest())
     .then(rel => {
-      btnCheckUpdate.textContent = '🔍 Check GitHub';
+      btnCheckUpdate.textContent = '🔍 Check Now';
       const latestTag = rel.tag_name || rel.name || '';
       const currentTag = document.getElementById('curVer').textContent.trim();
       updateInfo.style.display = 'block';
       const cmp = compareVersions(latestTag, currentTag);
+      const navDot = document.getElementById('navUpdateDot');
+      if (navDot) navDot.classList.toggle('visible', cmp > 0 && !!latestTag);
       if (cmp > 0 && latestTag) {
-        updateInfo.style.borderColor = '#e63946';
-        updateInfo.style.background = 'rgba(230,57,70,0.15)';
-        const binAsset = rel.assets && rel.assets.find(a => a.name.endsWith('.bin') && !a.name.includes('merged'));
+        const binAsset = rel.assets && (
+          rel.assets.find(a => a.name === 'firmware.bin') ||
+          rel.assets.find(a => a.name.endsWith('.bin') && !a.name.includes('merged') && !a.name.includes('bootloader') && !a.name.includes('partitions'))
+        );
         const assetUrl = binAsset ? binAsset.browser_download_url : 'https://revelrob.github.io/NHLGoalLight/builds/firmware.bin';
         const isBeta = rel.prerelease || latestTag.toLowerCase().includes('beta') || latestTag.toLowerCase().includes('rc');
-        updateInfo.innerHTML = `<strong>✨ ${isBeta ? '🧪 Beta Update' : 'New Update'} Available: ${latestTag}</strong><br>` +
-          `Release notes: ${rel.body ? rel.body.substring(0, 150) : 'Improvements and fixes'}<br><br>` +
-          `<button type="button" id="btn1ClickUpdate" class="primary" style="width:100%; margin-bottom:8px;">⚡ 1-Click Direct Install (${latestTag})</button>` +
-          `<details style="font-size:0.78rem; color:var(--text-muted);"><summary style="cursor:pointer; color:#58a6ff;">Manual Download</summary><div style="margin-top:8px;">` +
-          `<a href="${assetUrl}" target="_blank" style="display:inline-block; padding:5px 10px; background:var(--btn-bg); border:1px solid var(--border); color:var(--text); border-radius:6px; text-decoration:none; font-size:0.75rem; margin-right:8px;">📥 Download ${binAsset ? binAsset.name : 'firmware.bin'}</a>` +
-          `<a href="${rel.html_url || 'https://github.com/RevelRob/NHLGoalLight'}" target="_blank" style="color:#58a6ff; text-decoration:underline; font-size:0.75rem;">View on GitHub</a></div></details>`;
-
-        const btn1Click = document.getElementById('btn1ClickUpdate');
-        if (btn1Click) {
-          btn1Click.onclick = () => {
-            if (!confirm(`Install ${latestTag} directly on the Goal Light?`)) return;
-            btn1Click.disabled = true;
-            updateInfo.innerHTML = `<strong>⚡ Installing ${latestTag} from Cloud...</strong><br>` +
-              `<span id="cloudStatusText" style="font-size:0.82rem; color:var(--text-muted);">Connecting...</span><br><br>` +
-              `<div style="background:var(--border); border-radius:6px; height:12px; overflow:hidden;"><div id="cloudBar" style="background:var(--accent); height:100%; width:0%; transition:width 0.3s ease;"></div></div>`;
-            fetch('/api/ota-cloud', {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({ url: assetUrl })
-            }).then(res => res.json()).then(data => {
-              if (!data.success) throw new Error(data.message || 'Cloud OTA failed to start');
-              let errCount = 0;
-              const pollInterval = setInterval(() => {
-                fetch('/api/ota-status').then(r => r.json()).then(st => {
-                  errCount = 0;
-                  const cb = document.getElementById('cloudBar');
-                  const stText = document.getElementById('cloudStatusText');
-                  if (cb) cb.style.width = st.percent + '%';
-                  if (stText) stText.textContent = st.totalBytes > 0
-                    ? `${st.message} (${st.percent}%, ${Math.round(st.bytesWritten / 1024)} KB / ${Math.round(st.totalBytes / 1024)} KB)`
-                    : (st.message || 'Updating...');
-                  if (st.success) {
-                    clearInterval(pollInterval);
-                    if (cb) cb.style.background = 'var(--success)';
-                    if (stText) stText.innerHTML = '<strong>✅ Flash verified! Rebooting Goal Light...</strong>';
-                    setTimeout(() => window.location.reload(), 6000);
-                  } else if (st.failed) {
-                    clearInterval(pollInterval);
-                    if (cb) cb.style.background = '#e63946';
-                    if (stText) stText.innerHTML = `<span style="color:#ff7b72;">❌ Update failed: ${st.message}</span>`;
-                  }
-                }).catch(() => {
-                  errCount++;
-                  if (errCount >= 6) {
-                    clearInterval(pollInterval);
-                    window.location.reload();
-                  }
-                });
-              }, 700);
-            }).catch(err => alert('Cloud OTA error: ' + err));
-          };
-        }
+        renderUpdatePrompt(latestTag, assetUrl, rel.html_url, isBeta, `Release notes: ${rel.body ? rel.body.substring(0, 150) : 'Improvements and fixes'}`);
       } else {
         updateInfo.style.borderColor = 'var(--success)';
         updateInfo.style.background = 'rgba(46,160,67,0.15)';
@@ -2472,13 +2871,32 @@ btnCheckUpdate.onclick = () => {
       }
     })
     .catch(() => {
-      btnCheckUpdate.textContent = '🔍 Check GitHub';
+      btnCheckUpdate.textContent = '🔍 Check Now';
       updateInfo.style.display = 'block';
       updateInfo.style.borderColor = 'var(--border)';
       updateInfo.style.background = 'rgba(255,255,255,0.05)';
       updateInfo.innerHTML = `Could not reach GitHub releases. Check <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" style="color:#58a6ff;">RevelRob/NHLGoalLight</a>.`;
     });
-};
+}
+
+function triggerUpdateCheck(persistBetaFlag) {
+  btnCheckUpdate.textContent = 'Checking...';
+  const payload = (typeof persistBetaFlag === 'boolean') ? { beta: persistBetaFlag } : {};
+  fetch('/api/update-check', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  }).catch(() => {});
+  runBrowserGithubFallbackCheck();
+}
+
+document.getElementById('otaChannelSelect').addEventListener('change', function() {
+  const isBeta = (this.value === '1');
+  if (loadedConfig) loadedConfig.otaBetaChannel = isBeta;
+  showToast(isBeta ? '🧪 Channel: Beta + Stable' : '🛡️ Channel: Stable Only');
+  triggerUpdateCheck(isBeta);
+});
+
+btnCheckUpdate.onclick = () => triggerUpdateCheck();
 
 otaFile.onchange = () => { btnOtaUpload.style.display = otaFile.files.length > 0 ? 'block' : 'none'; };
 btnOtaUpload.onclick = () => {

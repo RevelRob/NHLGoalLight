@@ -93,6 +93,7 @@ private:
   unsigned long finalDetectedMillis;
   bool winCelebrated;
   volatile bool paused;
+  volatile bool forcePollRequested;
   volatile uint32_t stateGeneration;
   SemaphoreHandle_t stateMutex;
   TaskHandle_t pollTaskHandle;
@@ -155,6 +156,7 @@ public:
                 finalDetectedMillis(0),
                 winCelebrated(false),
                 paused(false),
+                forcePollRequested(false),
                 stateGeneration(0),
                 stateMutex(nullptr),
                 pollTaskHandle(nullptr) {
@@ -177,6 +179,10 @@ public:
 
   void setPaused(bool p) {
     paused = p;
+  }
+
+  void requestImmediatePoll() {
+    forcePollRequested = true;
   }
 
   void setTeam(const char* abbrev) {
@@ -275,11 +281,12 @@ private:
 
     unsigned long now = millis();
     lock();
-    bool due = (lastPollTime == 0 || (now - lastPollTime >= pollIntervalMs));
+    bool due = (lastPollTime == 0 || forcePollRequested || (now - lastPollTime >= pollIntervalMs));
     if (!due) {
       unlock();
       return;
     }
+    forcePollRequested = false;
     lastPollTime = now;
     uint32_t genSnapshot = stateGeneration;
     String teamSnapshot = teamAbbrev;
@@ -565,7 +572,19 @@ private:
     return prefix + "Play in Progress";
   }
 
+  static const char* stateName(NhlGameState s) {
+    switch (s) {
+      case STATE_NO_GAME: return "NO_GAME";
+      case STATE_FUTURE:  return "FUTURE";
+      case STATE_PREGAME: return "PREGAME";
+      case STATE_LIVE:    return "LIVE";
+      case STATE_FINAL:   return "FINAL";
+      default:            return "UNKNOWN";
+    }
+  }
+
   void updateGameState(const String &stateStr) {
+    NhlGameState prevState = currentStatus.state;
     if (stateStr == "FUT") currentStatus.state = STATE_FUTURE;
     else if (stateStr == "PRE") currentStatus.state = STATE_PREGAME;
     else if (stateStr == "LIVE" || stateStr == "CRIT") currentStatus.state = STATE_LIVE;
@@ -583,6 +602,13 @@ private:
     } else {
       finalDetectedMillis = 0;
       winCelebrated = false;
+    }
+    if (currentStatus.state != prevState) {
+      eventLog.log("[NHL] State %s -> %s (%s vs %s, id=%d)",
+                   stateName(prevState), stateName(currentStatus.state),
+                   currentStatus.awayAbbrev.length() ? currentStatus.awayAbbrev.c_str() : "---",
+                   currentStatus.homeAbbrev.length() ? currentStatus.homeAbbrev.c_str() : "---",
+                   currentStatus.gameId);
     }
   }
 
@@ -616,6 +642,8 @@ private:
     if (nowPP && !currentStatus.powerPlayActive && !initialSnapshot) {
       pendingEvents.powerPlay = true;
       eventLog.log("[POWER PLAY] %s man advantage (%s)", teamAbbrev.c_str(), sitCode.c_str());
+    } else if (!nowPP && currentStatus.powerPlayActive) {
+      eventLog.log("[POWER PLAY] Ended (%s)", sitCode.c_str());
     }
     currentStatus.powerPlayActive = nowPP;
   }
@@ -713,6 +741,11 @@ private:
       if (wasInterm != interm) {
         pendingEvents.intermissionChanged = true;
         pendingEvents.inIntermission = interm;
+        eventLog.log("[NHL] Intermission %s (P%d %02d:%02d)", interm ? "ON" : "OFF",
+                     currentStatus.period, currentStatus.secondsRemaining / 60, currentStatus.secondsRemaining % 60);
+      } else if (periodChanged && oldPeriod > 0) {
+        eventLog.log("[NHL] Period %d started (%02d:%02d)",
+                     currentStatus.period, currentStatus.secondsRemaining / 60, currentStatus.secondsRemaining % 60);
       }
 
       if (currentStatus.inIntermission) {
@@ -749,16 +782,25 @@ private:
       lastWatchedScore = watchedScore;
       lastOpponentScore = opponentScore;
       initialSnapshot = false;
-      Serial.printf("[NHL] Snapshot captured: %s %d - %d | Last play: %s\n",
-                    teamAbbrev.c_str(), watchedScore, opponentScore, currentStatus.lastPlay.c_str());
+      eventLog.log("[NHL] Snapshot %s %d - %d %s (P%d %s, age %ds)",
+                   currentStatus.awayAbbrev.c_str(), currentStatus.awayScore,
+                   currentStatus.homeScore, currentStatus.homeAbbrev.c_str(),
+                   currentStatus.period, currentStatus.timeRemaining.c_str(),
+                   currentStatus.apiCacheAge);
       return;
     }
 
     if (watchedScore > lastWatchedScore) {
-      Serial.printf("[NHL] GOAL DETECTED FOR %s! (%d -> %d)\n", teamAbbrev.c_str(), lastWatchedScore, watchedScore);
+      eventLog.log("[NHL] TEAM GOAL %s (%d->%d) P%d %s age %ds",
+                   teamAbbrev.c_str(), lastWatchedScore, watchedScore,
+                   currentStatus.period, currentStatus.timeRemaining.c_str(),
+                   currentStatus.apiCacheAge);
       pendingEvents.teamGoal = true;
     } else if (opponentScore > lastOpponentScore) {
-      Serial.printf("[NHL] Opponent goal detected! (%d -> %d)\n", lastOpponentScore, opponentScore);
+      eventLog.log("[NHL] OPP GOAL (%d->%d) P%d %s age %ds",
+                   lastOpponentScore, opponentScore,
+                   currentStatus.period, currentStatus.timeRemaining.c_str(),
+                   currentStatus.apiCacheAge);
       pendingEvents.opponentGoal = true;
     }
 

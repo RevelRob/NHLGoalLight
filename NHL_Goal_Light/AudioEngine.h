@@ -264,6 +264,8 @@ public:
 
   bool isConnected() const { return i2sReady; }
   bool hasMicroSd() const { return sdReady; }
+  bool isAudioPlaying() const { return isPlaying; }
+  uint8_t getCurrentTrack() const { return (uint8_t)currentTrack; }
 
   void setVolumeIndex(uint8_t idx) {
     if (idx > 5) idx = 3;
