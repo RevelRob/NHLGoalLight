@@ -368,7 +368,7 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
         <span class="leg-strips4"><i class="dot" style="background:#288cff;"></i> Strip #3</span>
         <span class="leg-strips4"><i class="dot" style="background:#d23cff;"></i> Strip #4</span>
         <span class="leg-spiral"><i class="dot" style="background:#ff2020;"></i> Red = Front (0°)</span>
-        <span class="leg-spiral"><i class="dot" style="background:#20ff40;"></i> Green = Right (90°)</span>
+        <span class="leg-spiral"><i class="dot" style="background:#20ff40;"></i> Green = Left (90° CW)</span>
         <span class="leg-tower"><i class="dot" style="background:#ffaa00;"></i> Amber = Bottom → Top</span>
       </div>
 
@@ -412,7 +412,7 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
             <div class="stepper-val" id="stripOffsetDisplay">Quadrant 0 (Front)</div>
             <button type="button" onclick="stepStripOffset(1)">+90° ↻</button>
           </div>
-          <div class="helper-text">Rotate until the <strong style="color:#ff6b6b;">Red</strong> marker faces the front and <strong style="color:#20ff40;">Green</strong> faces right.</div>
+          <div class="helper-text">Rotate until the <strong style="color:#ff6b6b;">Red</strong> marker faces the front and <strong style="color:#20ff40;">Green</strong> faces left (90° CW from above).</div>
         </div>
         <label class="checkbox-row">
           <input type="checkbox" id="chkStripReverse" class="dirty-field">
@@ -1045,7 +1045,7 @@ function getLayoutTotal(g) {
 }
 
 const STRIP_BADGES = ['🔴 #1', '🟢 #2', '🔵 #3', '🟣 #4'];
-const FACE_LABELS = ['↗ 45° Front-Right', '↘ 135° Back-Right', '↙ 225° Back-Left', '↖ 315° Front-Left'];
+const FACE_LABELS = ['↙ 45° Front-Left', '↖ 135° Back-Left', '↗ 225° Back-Right', '↘ 315° Front-Right'];
 
 function renderStripMappingRows() {
   const container = document.getElementById('stripMappingRows');
@@ -1143,7 +1143,7 @@ function updateLedGeometryUI(pushAlignIfActive = true) {
 
   document.getElementById('stripTotalHint').textContent = `(4 × ${geomState.stripLeds} = ${geomState.stripLeds * 4} LEDs)`;
   document.getElementById('ringOffsetDisplay').textContent = `Pixel ${geomState.ringOffset} of ${geomState.ringLeds}`;
-  const quadNames = ['Quadrant 0 (Front)', 'Quadrant 1 (Right)', 'Quadrant 2 (Back)', 'Quadrant 3 (Left)'];
+  const quadNames = ['Quadrant 0 (Front)', 'Quadrant 1 (Left)', 'Quadrant 2 (Back)', 'Quadrant 3 (Right)'];
   document.getElementById('stripOffsetDisplay').textContent = quadNames[geomState.stripOffset] || 'Quadrant 0';
 
   if (hasStrips4) renderStripMappingRows();
@@ -2734,13 +2734,24 @@ function compareVersions(vA, vB) {
 }
 
 let cloudOtaPolling = false;
-function renderUpdatePrompt(latestTag, assetUrl, htmlUrl, isBeta, notesHtml) {
+function renderUpdatePrompt(latestTag, assetUrl, htmlUrl, isBeta, notesHtml, isRollback = false) {
+  const currentTag = document.getElementById('curVer').textContent.trim();
   updateInfo.style.display = 'block';
-  updateInfo.style.borderColor = '#e63946';
-  updateInfo.style.background = 'rgba(230,57,70,0.15)';
-  updateInfo.innerHTML = `<strong>✨ ${isBeta ? '🧪 Beta Update' : '🚀 New Stable Release'} Available: ${latestTag}</strong><br>` +
+  updateInfo.style.borderColor = isRollback ? '#58a6ff' : '#e63946';
+  updateInfo.style.background = isRollback ? 'rgba(88,166,255,0.14)' : 'rgba(230,57,70,0.15)';
+  const heading = isRollback
+    ? `🛡️ Switch to Stable Release: ${latestTag}`
+    : `✨ ${isBeta ? '🧪 Beta Update' : '🚀 New Stable Release'} Available: ${latestTag}`;
+  const btnText = isRollback
+    ? `🛡️ Install Stable Release (${latestTag})`
+    : `⚡ 1-Click Direct Install (${latestTag})`;
+  const confirmMsg = isRollback
+    ? `Switch from ${currentTag} to stable release ${latestTag}?`
+    : `Install ${latestTag} directly on the Goal Light?`;
+
+  updateInfo.innerHTML = `<strong>${heading}</strong><br>` +
     `${notesHtml}<br><br>` +
-    `<button type="button" id="btn1ClickUpdate" class="primary" style="width:100%; margin-bottom:8px;">⚡ 1-Click Direct Install (${latestTag})</button>` +
+    `<button type="button" id="btn1ClickUpdate" class="${isRollback ? '' : 'primary'}" style="width:100%; margin-bottom:8px;${isRollback ? ' background:#1f6feb; border:none; color:#fff; font-weight:700;' : ''}">${btnText}</button>` +
     `<details style="font-size:0.78rem; color:var(--text-muted);"><summary style="cursor:pointer; color:#58a6ff;">Manual Download</summary><div style="margin-top:8px;">` +
     `<a href="${assetUrl}" target="_blank" style="display:inline-block; padding:5px 10px; background:var(--btn-bg); border:1px solid var(--border); color:var(--text); border-radius:6px; text-decoration:none; font-size:0.75rem; margin-right:8px;">📥 Download firmware.bin</a>` +
     `<a href="${htmlUrl || 'https://github.com/RevelRob/NHLGoalLight'}" target="_blank" style="color:#58a6ff; text-decoration:underline; font-size:0.75rem;">View on GitHub</a></div></details>`;
@@ -2748,7 +2759,7 @@ function renderUpdatePrompt(latestTag, assetUrl, htmlUrl, isBeta, notesHtml) {
   const btn1Click = document.getElementById('btn1ClickUpdate');
   if (btn1Click) {
     btn1Click.onclick = () => {
-      if (!confirm(`Install ${latestTag} directly on the Goal Light?`)) return;
+      if (!confirm(confirmMsg)) return;
       cloudOtaPolling = true;
       btn1Click.disabled = true;
       updateInfo.innerHTML = `<strong>⚡ Installing ${latestTag} from Cloud...</strong><br>` +
@@ -2803,6 +2814,7 @@ function renderOtaUpdateState(ota, curVer) {
     else if (ota.checkedOnce) lastEl.textContent = `Last background check: ${formatUptime(ota.lastCheckAgeSec || 0)} ago • Auto-checks every 6h.`;
   }
   if (navDot) navDot.classList.toggle('visible', !!ota.updateAvailable);
+  if (ota.checking) return;
 
   if (ota.updateAvailable && ota.latestTag) {
     renderUpdatePrompt(
@@ -2810,7 +2822,17 @@ function renderOtaUpdateState(ota, curVer) {
       ota.assetUrl,
       ota.htmlUrl,
       !!ota.isPrerelease,
-      `Automatic background check found ${ota.latestTag} (installed: v${curVer || '?'}).`
+      `Automatic background check found ${ota.latestTag} (installed: v${curVer || '?'}).`,
+      false
+    );
+  } else if (ota.stableRollbackAvailable && ota.latestTag) {
+    renderUpdatePrompt(
+      ota.latestTag,
+      ota.assetUrl,
+      ota.htmlUrl,
+      false,
+      `You are currently on pre-release v${curVer || '?'} with Stable Only selected. You can switch back to the latest verified stable release below.`,
+      true
     );
   }
 }
@@ -2854,14 +2876,26 @@ function runBrowserGithubFallbackCheck() {
       const cmp = compareVersions(latestTag, currentTag);
       const navDot = document.getElementById('navUpdateDot');
       if (navDot) navDot.classList.toggle('visible', cmp > 0 && !!latestTag);
+      const binAsset = rel.assets && (
+        rel.assets.find(a => a.name === 'firmware.bin') ||
+        rel.assets.find(a => a.name.endsWith('.bin') && !a.name.includes('merged') && !a.name.includes('bootloader') && !a.name.includes('partitions'))
+      );
+      const assetUrl = binAsset ? binAsset.browser_download_url : 'https://revelrob.github.io/NHLGoalLight/builds/firmware.bin';
+      const isBeta = rel.prerelease || latestTag.toLowerCase().includes('beta') || latestTag.toLowerCase().includes('rc');
+      const curIsPre = currentTag.includes('-');
+      const isRollbackToStable = (!includeBeta && curIsPre && !!latestTag && !isBeta && cmp < 0);
+
       if (cmp > 0 && latestTag) {
-        const binAsset = rel.assets && (
-          rel.assets.find(a => a.name === 'firmware.bin') ||
-          rel.assets.find(a => a.name.endsWith('.bin') && !a.name.includes('merged') && !a.name.includes('bootloader') && !a.name.includes('partitions'))
+        renderUpdatePrompt(latestTag, assetUrl, rel.html_url, isBeta, `Release notes: ${rel.body ? rel.body.substring(0, 150) : 'Improvements and fixes'}`, false);
+      } else if (isRollbackToStable) {
+        renderUpdatePrompt(
+          latestTag,
+          assetUrl,
+          rel.html_url,
+          false,
+          `You are currently on pre-release ${currentTag} with Stable Only selected. You can switch back to the latest verified stable release below.`,
+          true
         );
-        const assetUrl = binAsset ? binAsset.browser_download_url : 'https://revelrob.github.io/NHLGoalLight/builds/firmware.bin';
-        const isBeta = rel.prerelease || latestTag.toLowerCase().includes('beta') || latestTag.toLowerCase().includes('rc');
-        renderUpdatePrompt(latestTag, assetUrl, rel.html_url, isBeta, `Release notes: ${rel.body ? rel.body.substring(0, 150) : 'Improvements and fixes'}`);
       } else {
         updateInfo.style.borderColor = 'var(--success)';
         updateInfo.style.background = 'rgba(46,160,67,0.15)';

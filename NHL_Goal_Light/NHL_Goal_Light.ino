@@ -274,6 +274,7 @@ struct OtaCheckState {
   bool checking = false;
   bool checkedOnce = false;
   bool updateAvailable = false;
+  bool stableRollbackAvailable = false;
   bool isPrerelease = false;
   char latestTag[32] = {0};
   char assetUrl[200] = {0};
@@ -441,7 +442,9 @@ void runGithubUpdateCheck(bool includeBeta) {
   otaCheckInProgress = false;
 
   time_t nowEp = time(nullptr);
+  bool curIsPre = (strchr(FIRMWARE_VERSION, '-') != nullptr);
   bool avail = (bestTag.length() > 0 && compareSemVer(bestTag.c_str(), FIRMWARE_VERSION) > 0);
+  bool rollback = (!includeBeta && curIsPre && bestTag.length() > 0 && !bestPre && !avail);
   String relHtml = bestTag.length() > 0
     ? ("https://github.com/" GITHUB_REPO "/releases/tag/" + bestTag)
     : ("https://github.com/" GITHUB_REPO "/releases");
@@ -450,6 +453,7 @@ void runGithubUpdateCheck(bool includeBeta) {
   otaCheckState.checking = false;
   otaCheckState.checkedOnce = (errStr.length() == 0);
   otaCheckState.updateAvailable = avail;
+  otaCheckState.stableRollbackAvailable = rollback;
   otaCheckState.isPrerelease = bestPre;
   safeStrCopy(otaCheckState.latestTag, bestTag.c_str(), sizeof(otaCheckState.latestTag));
   safeStrCopy(otaCheckState.assetUrl, bestUrl.c_str(), sizeof(otaCheckState.assetUrl));
@@ -463,6 +467,8 @@ void runGithubUpdateCheck(bool includeBeta) {
     eventLog.log("[OTA] Update check failed: %s", errStr.c_str());
   } else if (avail) {
     eventLog.log("[OTA] Update available: %s (cur %s)", bestTag.c_str(), FIRMWARE_VERSION);
+  } else if (rollback) {
+    eventLog.log("[OTA] Stable %s available to switch from %s", bestTag.c_str(), FIRMWARE_VERSION);
   } else {
     eventLog.log("[OTA] Up to date (%s, latest %s)", FIRMWARE_VERSION, bestTag.c_str());
   }
@@ -1092,6 +1098,7 @@ String buildOtaStateJson() {
   json += "\"checking\":" + String(snap.checking ? "true" : "false") + ",";
   json += "\"checkedOnce\":" + String(snap.checkedOnce ? "true" : "false") + ",";
   json += "\"updateAvailable\":" + String(snap.updateAvailable ? "true" : "false") + ",";
+  json += "\"stableRollbackAvailable\":" + String(snap.stableRollbackAvailable ? "true" : "false") + ",";
   json += "\"isPrerelease\":" + String(snap.isPrerelease ? "true" : "false") + ",";
   json += "\"latestTag\":\"" + jsonEscape(String(snap.latestTag)) + "\",";
   json += "\"assetUrl\":\"" + jsonEscape(String(snap.assetUrl)) + "\",";
@@ -1527,6 +1534,11 @@ void setupWebServer() {
         }
       }
     }
+    portENTER_CRITICAL(&otaCheckMux);
+    otaCheckState.checking = true;
+    otaCheckState.updateAvailable = false;
+    otaCheckState.stableRollbackAvailable = false;
+    portEXIT_CRITICAL(&otaCheckMux);
     otaCheckRequested = true;
     server.send(200, "application/json", "{\"success\":true,\"checking\":true}");
   });

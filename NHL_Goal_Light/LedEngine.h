@@ -31,7 +31,7 @@ struct LedCoord {
   float height;   // 0.0 = Bottom / Ring, 1.0 = Top of Tower
   uint8_t zone;   // 0 = Ring, 1 = Tower (4 Parallel Strips or Spiral)
   uint8_t segIdx; // 0..3 wired strip segment index (for 4-strip modes)
-  uint8_t faceIdx;// 0..3 physical 45° corner (0=45° FR, 1=135° BR, 2=225° BL, 3=315° FL)
+  uint8_t faceIdx;// 0..3 physical 45° corner (0=45° FL, 1=135° BL, 2=225° BR, 3=315° FR)
   uint16_t localIdx;
 };
 
@@ -711,7 +711,7 @@ private:
   // 4 Strips: Fixed identity color per wired strip (#1 Red, #2 Green, #3 Blue, #4 Purple) so changing
   //           where the software maps a strip NEVER changes its LED color.
   //           (When alignStripFocus 0..3 is set, isolates that single wired strip with White bottom + Amber upward pulse)
-  // Spiral: Amber = Bottom->Top rising pulse, Red = Front (0°), Green = Right (90° CW)
+  // Spiral: Amber = Bottom->Top rising pulse, Red = Front (0°), Green = Left (90° CW)
   void renderAlignmentTest(unsigned long now) {
     if (now - lastFrameTime < 25) return;
     lastFrameTime = now;

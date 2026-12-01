@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.27-beta"
+#define FIRMWARE_VERSION     "1.1.0.28-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -126,7 +126,7 @@ struct SystemConfig {
   bool led_strip_reverse;      // Reverse spiral CW/CCW direction
   bool led_strip_serpentine;   // Legacy serpentine flag (migrated to strip_top_down[])
   bool led_vertical_flip;      // Flip Bottom <-> Top for spiral
-  uint8_t strip_pos[4];        // Physical 45° corner (0=45° FR, 1=135° BR, 2=225° BL, 3=315° FL) per wired segment 0..3
+  uint8_t strip_pos[4];        // Physical 45° corner (0=45° FL, 1=135° BL, 2=225° BR, 3=315° FR) per wired segment 0..3
   bool strip_top_down[4];      // Wired direction per segment 0..3 (false=Bottom->Top, true=Top->Bottom)
   uint8_t idle_effect;         // 0=Dark / Off, 1=Team Colour Breathe, 2=Solid Team Colour, 3=Candle Flicker, 4=Orbit Sweep
 
@@ -242,7 +242,7 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.led_strip_serpentine = true;
   cfg.led_vertical_flip = false;
   for (int i = 0; i < 4; i++) {
-    cfg.strip_pos[i] = (uint8_t)i;          // 45° FR, 135° BR, 225° BL, 315° FL
+    cfg.strip_pos[i] = (uint8_t)i;          // 45° FL, 135° BL, 225° BR, 315° FR
     cfg.strip_top_down[i] = (i % 2 == 1);   // Default serpentine ↑ ↓ ↑ ↓
   }
   cfg.num_leds = calcTotalLeds(cfg);
