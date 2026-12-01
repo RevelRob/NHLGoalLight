@@ -29,6 +29,8 @@ struct LedCoord {
   float angle;    // 0.0 = Front (12 o'clock), increasing CW in [0.0, 1.0)
   float height;   // 0.0 = Bottom / Ring, 1.0 = Top of Tower
   uint8_t zone;   // 0 = Ring, 1 = Tower (4 Parallel Strips or Spiral)
+  uint8_t segIdx; // 0..3 wired strip segment index (for 4-strip modes)
+  uint8_t faceIdx;// 0..3 physical 45° corner (0=45° FR, 1=135° BR, 2=225° BL, 3=315° FL)
   uint16_t localIdx;
 };
 
@@ -50,6 +52,7 @@ private:
   bool goalClassicRed;
   bool intermissionActive;
   uint8_t alignSubMode; // 0 = All, 1 = Ring Only, 2 = Tower Only
+  int8_t alignStripFocus; // -1 = All 4 strips, 0..3 = isolate wired segment
   const TeamData* activeTeam;
   LedCoord coords[MAX_TOTAL_LEDS];
 
@@ -125,29 +128,33 @@ private:
         coords[outIdx].angle = (float)k / (float)rCount;
         coords[outIdx].height = 0.0f;
         coords[outIdx].zone = 0;
+        coords[outIdx].segIdx = 0;
+        coords[outIdx].faceIdx = 0;
         coords[outIdx].localIdx = k;
         outIdx++;
       }
     }
 
-    // 2. Four parallel vertical strips
+    // 2. Four parallel vertical strips (45°, 135°, 225°, 315° with arbitrary order & per-strip direction)
     if (hasStrips4 && tCount > 0) {
+      static constexpr float STRIP_ANGLES[4] = { 0.125f, 0.375f, 0.625f, 0.875f };
       uint16_t cols = 4;
       uint16_t rowsPerCol = tCount / cols;
       if (rowsPerCol < 1) rowsPerCol = 1;
-      for (uint16_t col = 0; col < cols; col++) {
-        uint16_t dirCol = c.led_strip_reverse ? ((cols - col) % cols) : col;
-        uint16_t physCol = (c.led_strip_offset + dirCol) % cols;
+      for (uint16_t seg = 0; seg < cols; seg++) {
+        uint8_t face = c.strip_pos[seg] & 0x03;
+        bool topDown = c.strip_top_down[seg];
         for (uint16_t row = 0; row < rowsPerCol && outIdx < MAX_TOTAL_LEDS; row++) {
-          uint16_t vRow = c.led_vertical_flip ? (rowsPerCol - 1 - row) : row;
-          uint16_t wireRow = (c.led_strip_serpentine && (physCol & 1)) ? (rowsPerCol - 1 - vRow) : vRow;
-          uint16_t phys = towerBase + (physCol * rowsPerCol) + wireRow;
+          uint16_t wireRow = topDown ? (rowsPerCol - 1 - row) : row;
+          uint16_t phys = towerBase + (seg * rowsPerCol) + wireRow;
           if (phys >= numLeds) phys = numLeds - 1;
           coords[outIdx].physIdx = phys;
-          coords[outIdx].angle = (float)col * 0.25f;
+          coords[outIdx].angle = STRIP_ANGLES[face];
           coords[outIdx].height = (rowsPerCol > 1) ? ((float)row / (float)(rowsPerCol - 1)) : 0.5f;
           coords[outIdx].zone = 1;
-          coords[outIdx].localIdx = col * rowsPerCol + row;
+          coords[outIdx].segIdx = (uint8_t)seg;
+          coords[outIdx].faceIdx = face;
+          coords[outIdx].localIdx = row;
           outIdx++;
         }
       }
@@ -168,6 +175,8 @@ private:
         coords[outIdx].angle = wrap01(a + offsetAngle);
         coords[outIdx].height = h;
         coords[outIdx].zone = 1;
+        coords[outIdx].segIdx = 0;
+        coords[outIdx].faceIdx = 0;
         coords[outIdx].localIdx = k;
         outIdx++;
       }
@@ -179,6 +188,8 @@ private:
       coords[outIdx].angle = (float)outIdx / (float)numLeds;
       coords[outIdx].height = 0.0f;
       coords[outIdx].zone = 0;
+      coords[outIdx].segIdx = 0;
+      coords[outIdx].faceIdx = 0;
       coords[outIdx].localIdx = outIdx;
       outIdx++;
     }
@@ -201,6 +212,7 @@ public:
                 goalClassicRed(false),
                 intermissionActive(false),
                 alignSubMode(0),
+                alignStripFocus(-1),
                 activeTeam(&NHL_TEAMS[26]) { // Default to Toronto Maple Leafs (TOR)
     SystemConfig def;
     initDefaultConfig(def);
@@ -255,11 +267,13 @@ public:
     }
   }
 
-  void setAlignmentMode(bool active, uint8_t subMode = 0) {
+  void setAlignmentMode(bool active, uint8_t subMode = 0, int8_t stripFocus = -1) {
     if (active) {
       alignSubMode = (subMode <= 2) ? subMode : 0;
+      alignStripFocus = (stripFocus >= 0 && stripFocus <= 3) ? stripFocus : -1;
       setMode(LED_ALIGN_TEST, 300000UL); // 5-minute safety auto-timeout
     } else if (currentMode == LED_ALIGN_TEST) {
+      alignStripFocus = -1;
       returnToIdle();
     }
   }
@@ -628,7 +642,9 @@ private:
 
   // Interactive Visual Alignment Test:
   // Ring: Red = Front (12 o'clock), Green = Next CW pixel, Cyan = Clockwise orbiting dot
-  // Tower (4 Strips / Spiral): Amber = Bottom->Top rising pulse, Red = Front face, Green = Right face (+90 deg CW)
+  // 4 Strips: Amber = Bottom->Top rising pulse; Corner bottom markers: 45° FR=Red, 135° BR=Green, 225° BL=Blue, 315° FL=Purple
+  //           (When alignStripFocus 0..3 is set, isolates that single wired strip with White bottom + Amber upward pulse)
+  // Spiral: Amber = Bottom->Top rising pulse, Red = Front (0°), Green = Right (90° CW)
   void renderAlignmentTest(unsigned long now) {
     if (now - lastFrameTime < 45) return;
     lastFrameTime = now;
@@ -636,20 +652,25 @@ private:
     strip.clear();
     float cwSweepAngle = (float)(animStep % 32) / 32.0f;
     float riseHeight = (float)(animStep % 24) / 23.0f;
+    bool isStrips4 = (layout == LED_LAYOUT_STRIPS4 || layout == LED_LAYOUT_RING_STRIPS4);
+
+    static constexpr uint8_t FACE_COLORS[4][3] = {
+      {255,  25,  25}, // 45° Front-Right: Red
+      { 25, 255,  70}, // 135° Back-Right: Green
+      { 40, 140, 255}, // 225° Back-Left: Blue
+      {210,  60, 255}  // 315° Front-Left: Purple
+    };
 
     for (uint16_t i = 0; i < numLeds; i++) {
       const LedCoord &c = coords[i];
 
       if (c.zone == 0) {
-        if (alignSubMode == 2) continue; // Tower Only test
-        // Base dim slate so every ring pixel is visible
+        if (alignSubMode == 2 || (isStrips4 && alignStripFocus >= 0)) continue; // Hide ring while isolating a strip
         uint8_t r = 6, g = 8, b = 14;
 
-        // Orbiting Cyan CW sweep dot
         if (circDist(c.angle, cwSweepAngle) < 0.055f) {
           r = 0; g = 225; b = 255;
         }
-        // Fixed Red Front marker (k == 0) & Green next CW marker (k == 1)
         if (c.localIdx == 0) {
           r = 255; g = 20; b = 20;
         } else if (c.localIdx == 1) {
@@ -659,27 +680,49 @@ private:
 
       } else {
         if (alignSubMode == 1) continue; // Ring Only test
-        // Base dim amber on tower pixels
-        uint8_t r = 14, g = 8, b = 0;
 
-        // Rising Bottom -> Top Amber/Gold pulse
-        float hd = fabsf(c.height - riseHeight);
-        if (hd < 0.16f) {
-          float k = 1.0f - (hd / 0.16f);
-          r = (uint8_t)(40 + 215 * k);
-          g = (uint8_t)(20 + 155 * k);
-          b = 0;
-        }
-
-        // Fixed Front (Red) & Right/+90° CW (Green) orientation markers on lower section
-        if (c.height <= 0.22f) {
-          if (circDist(c.angle, 0.0f) < 0.065f) {
-            r = 255; g = 20; b = 20;
-          } else if (circDist(c.angle, 0.25f) < 0.065f) {
-            r = 20; g = 255; b = 60;
+        if (isStrips4) {
+          if (alignStripFocus >= 0 && c.segIdx != (uint8_t)alignStripFocus) {
+            continue; // Single-strip identifier mode: keep other strips off
           }
+          uint8_t r = 12, g = 14, b = 20;
+          float hd = fabsf(c.height - riseHeight);
+          if (hd < 0.18f) {
+            float k = 1.0f - (hd / 0.18f);
+            r = (uint8_t)(40 + 215 * k);
+            g = (uint8_t)(20 + 155 * k);
+            b = 0;
+          }
+          if (c.localIdx == 0) {
+            if (alignStripFocus >= 0) {
+              r = 255; g = 255; b = 255; // Isolated strip bottom anchor
+            } else {
+              uint8_t f = c.faceIdx & 0x03;
+              r = FACE_COLORS[f][0];
+              g = FACE_COLORS[f][1];
+              b = FACE_COLORS[f][2];
+            }
+          }
+          strip.setPixelColor(c.physIdx, strip.Color(r, g, b));
+        } else {
+          // Center Rod Spiral
+          uint8_t r = 14, g = 8, b = 0;
+          float hd = fabsf(c.height - riseHeight);
+          if (hd < 0.16f) {
+            float k = 1.0f - (hd / 0.16f);
+            r = (uint8_t)(40 + 215 * k);
+            g = (uint8_t)(20 + 155 * k);
+            b = 0;
+          }
+          if (c.height <= 0.22f) {
+            if (circDist(c.angle, 0.0f) < 0.065f) {
+              r = 255; g = 20; b = 20;
+            } else if (circDist(c.angle, 0.25f) < 0.065f) {
+              r = 20; g = 255; b = 60;
+            }
+          }
+          strip.setPixelColor(c.physIdx, strip.Color(r, g, b));
         }
-        strip.setPixelColor(c.physIdx, strip.Color(r, g, b));
       }
     }
 

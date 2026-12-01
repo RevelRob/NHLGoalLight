@@ -823,6 +823,18 @@ void cloudOtaTask(void *pv) {
   vTaskDelete(NULL);
 }
 
+void parseStripMappingJson(const String &body, SystemConfig &cfg) {
+  long iVal;
+  char keyPos[12];
+  char keyDir[12];
+  for (int i = 0; i < 4; i++) {
+    snprintf(keyPos, sizeof(keyPos), "stripPos%d", i);
+    snprintf(keyDir, sizeof(keyDir), "stripDir%d", i);
+    if (jsonExtractInt(body, keyPos, iVal)) cfg.strip_pos[i] = (uint8_t)(iVal & 0x03);
+    if (jsonExtractInt(body, keyDir, iVal)) cfg.strip_top_down[i] = (iVal != 0);
+  }
+}
+
 void setupWebServer() {
   // Main page (gzipped PROGMEM HTML)
   server.on("/", []() {
@@ -911,6 +923,10 @@ void setupWebServer() {
     json += "\"stripReverse\":" + String(config.led_strip_reverse ? "true" : "false") + ",";
     json += "\"stripSerpentine\":" + String(config.led_strip_serpentine ? "true" : "false") + ",";
     json += "\"verticalFlip\":" + String(config.led_vertical_flip ? "true" : "false") + ",";
+    for (int i = 0; i < 4; i++) {
+      json += "\"stripPos" + String(i) + "\":" + String(config.strip_pos[i]) + ",";
+      json += "\"stripDir" + String(i) + "\":" + String(config.strip_top_down[i] ? 1 : 0) + ",";
+    }
     json += "\"idleEffect\":" + String(config.idle_effect) + ",";
     json += "\"brightness\":" + String(config.brightness) + ",";
     json += "\"volume\":" + String(config.volume_index) + ",";
@@ -974,6 +990,7 @@ void setupWebServer() {
     if (jsonExtractBool(body, "stripReverse", bVal)) config.led_strip_reverse = bVal;
     if (jsonExtractBool(body, "stripSerpentine", bVal)) config.led_strip_serpentine = bVal;
     if (jsonExtractBool(body, "verticalFlip", bVal)) config.led_vertical_flip = bVal;
+    parseStripMappingJson(body, config);
     if (jsonExtractInt(body, "idleEffect", iVal)) config.idle_effect = (uint8_t)constrain(iVal, 0, 4);
 
     if (jsonExtractInt(body, "brightness", iVal)) config.brightness = (uint8_t)constrain(iVal, 5, 255);
@@ -1108,11 +1125,13 @@ void setupWebServer() {
     String body = server.arg("plain");
     bool active = true;
     long subMode = 0;
+    long alignStrip = -1;
     long iVal;
     bool bVal;
 
     jsonExtractBool(body, "active", active);
     if (jsonExtractInt(body, "subMode", iVal)) subMode = constrain(iVal, 0, 2);
+    if (jsonExtractInt(body, "alignStrip", iVal)) alignStrip = constrain(iVal, -1, 3);
 
     if (!active) {
       leds.configure(config);
@@ -1134,10 +1153,11 @@ void setupWebServer() {
     if (jsonExtractBool(body, "stripReverse", bVal)) preview.led_strip_reverse = bVal;
     if (jsonExtractBool(body, "stripSerpentine", bVal)) preview.led_strip_serpentine = bVal;
     if (jsonExtractBool(body, "verticalFlip", bVal)) preview.led_vertical_flip = bVal;
+    parseStripMappingJson(body, preview);
     clampGeometryConfig(preview);
 
     leds.previewGeometry(preview);
-    leds.setAlignmentMode(true, (uint8_t)subMode);
+    leds.setAlignmentMode(true, (uint8_t)subMode, (int8_t)alignStrip);
     server.send(200, "application/json", "{\"success\":true,\"active\":true}");
   });
 
@@ -1407,6 +1427,20 @@ void loadConfiguration() {
   config.led_strip_reverse = prefs.getBool("strip_rev", false);
   config.led_strip_serpentine = prefs.getBool("strip_serp", true);
   config.led_vertical_flip = prefs.getBool("vert_flip", false);
+  if (prefs.isKey("st_pos")) {
+    uint8_t packedPos = prefs.getUChar("st_pos", 0xE4); // 0b11_10_01_00 = {0,1,2,3}
+    uint8_t packedDir = prefs.getUChar("st_dir", 0x0A); // 0b1010 = {F,T,F,T}
+    for (int i = 0; i < 4; i++) {
+      config.strip_pos[i] = (packedPos >> (i * 2)) & 0x03;
+      config.strip_top_down[i] = ((packedDir >> i) & 0x01) != 0;
+    }
+  } else {
+    for (int i = 0; i < 4; i++) {
+      config.strip_pos[i] = (uint8_t)((config.led_strip_offset + (config.led_strip_reverse ? ((4 - i) % 4) : i)) & 0x03);
+      bool serpentineOdd = config.led_strip_serpentine && ((i & 1) != 0);
+      config.strip_top_down[i] = config.led_vertical_flip ? !serpentineOdd : serpentineOdd;
+    }
+  }
   config.idle_effect = prefs.getUChar("idle_eff", 1);
 
   config.brightness = prefs.getUChar("bright", DEFAULT_BRIGHTNESS);
@@ -1459,6 +1493,14 @@ void saveConfiguration() {
   prefs.putBool("strip_rev", config.led_strip_reverse);
   prefs.putBool("strip_serp", config.led_strip_serpentine);
   prefs.putBool("vert_flip", config.led_vertical_flip);
+  uint8_t packedPos = 0;
+  uint8_t packedDir = 0;
+  for (int i = 0; i < 4; i++) {
+    packedPos |= ((config.strip_pos[i] & 0x03) << (i * 2));
+    if (config.strip_top_down[i]) packedDir |= (1 << i);
+  }
+  prefs.putUChar("st_pos", packedPos);
+  prefs.putUChar("st_dir", packedDir);
   prefs.putUChar("idle_eff", config.idle_effect);
 
   prefs.putUChar("bright", config.brightness);

@@ -146,6 +146,11 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
 .stepper { display: flex; align-items: center; gap: 8px; }
 .stepper button { flex: 0 0 48px; padding: 8px; font-size: 0.85rem; }
 .stepper-val { flex: 1; text-align: center; font-weight: 700; font-size: 0.88rem; background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.strip-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 6px; }
+.strip-row:last-child { margin-bottom: 0; }
+.strip-id-btn { flex: 0 0 64px; padding: 8px 6px; font-size: 0.8rem; }
+.strip-pos-sel { flex: 1; padding: 7px 8px; font-size: 0.8rem; }
+.strip-dir-btn { flex: 0 0 92px; padding: 8px 6px; font-size: 0.78rem; }
 .fixed-save-bar {
   display: none; position: fixed; bottom: 0; left: 0; width: 100%; background: rgba(13, 17, 23, 0.96);
   border-top: 1px solid rgba(230, 57, 70, 0.45); padding: 10px 14px max(10px, env(safe-area-inset-bottom));
@@ -292,8 +297,8 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
           <option value="0">⭕ Ring Only (16/24 NeoPixel Ring)</option>
           <option value="1">🏛️ 4 Parallel Strips (Vertical Columns)</option>
           <option value="2">🌪️ Center Rod Spiral (Part 11 Upward Wrap)</option>
-          <option value="3">⭕+🏛️ Ring + 4 Parallel Strips</option>
-          <option value="4">⭕+🌪️ Ring + Center Rod Spiral</option>
+          <option value="3">⭕ Ring + 🏛️ 4 Parallel Strips</option>
+          <option value="4">⭕ Ring + 🌪️ Center Rod Spiral</option>
         </select>
         <div class="helper-text">Select the exact LED hardware installed inside your dome and on `10_LED_Deck` / `11_Tower`.</div>
       </div>
@@ -347,11 +352,17 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
         <button type="button" id="btnFlipChainOrder" onclick="flipChainOrder()">🔄 Data Order: Ring First → Tower</button>
       </div>
 
-      <div class="align-legend">
-        <span><i class="dot" style="background:#ff2020;"></i> Red = Front (12 o'clock)</span>
-        <span><i class="dot" style="background:#20ff40;"></i> Green = +1 CW / Right</span>
-        <span><i class="dot" style="background:#00e5ff;"></i> Cyan = Ring CW Orbit</span>
-        <span><i class="dot" style="background:#ffaa00;"></i> Amber = Bottom → Top</span>
+      <div class="align-legend" id="alignLegend">
+        <span class="leg-ring"><i class="dot" style="background:#ff2020;"></i> Red = Front (12 o'clock)</span>
+        <span class="leg-ring"><i class="dot" style="background:#20ff40;"></i> Green = +1 CW</span>
+        <span class="leg-ring"><i class="dot" style="background:#00e5ff;"></i> Cyan = Ring CW Orbit</span>
+        <span class="leg-strips4"><i class="dot" style="background:#ff2020;"></i> 45° Front-Right</span>
+        <span class="leg-strips4"><i class="dot" style="background:#20ff40;"></i> 135° Back-Right</span>
+        <span class="leg-strips4"><i class="dot" style="background:#288cff;"></i> 225° Back-Left</span>
+        <span class="leg-strips4"><i class="dot" style="background:#d23cff;"></i> 315° Front-Left</span>
+        <span class="leg-spiral"><i class="dot" style="background:#ff2020;"></i> Red = Front (0°)</span>
+        <span class="leg-spiral"><i class="dot" style="background:#20ff40;"></i> Green = Right (90°)</span>
+        <span class="leg-tower"><i class="dot" style="background:#ffaa00;"></i> Amber = Bottom → Top</span>
       </div>
 
       <div class="align-box" id="grpRingOrient">
@@ -368,16 +379,27 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
         <label class="checkbox-row" style="margin:0;">
           <input type="checkbox" id="chkLedReverse" class="dirty-field">
           <div class="chk-text">
-            <span class="chk-title">Reverse Ring Direction (CW ↔ CCW)</span>
-            <span class="chk-desc">Toggle so the <strong style="color:#20ff40;">Green</strong> LED sits clockwise from Red and the <strong style="color:#00e5ff;">Cyan</strong> dot orbits clockwise when viewed from above.</span>
+            <span class="chk-title">Reverse Ring Direction</span>
+            <span class="chk-desc">Viewed from above, the <strong style="color:#00e5ff;">Cyan</strong> dot should orbit clockwise (Red → <strong style="color:#20ff40;">Green</strong>). If your ring is turning counter-clockwise (CCW), turn this on to reverse it.</span>
           </div>
         </label>
       </div>
 
-      <div class="align-box" id="grpTowerOrient" style="display:none;">
-        <div style="font-size:0.8rem; font-weight:700; margin-bottom:8px; color:var(--text);">🏛️ Tower Orientation (4 Strips / Center Spiral)</div>
+      <div class="align-box" id="grpStrips4Orient" style="display:none;">
+        <div style="font-size:0.8rem; font-weight:700; margin-bottom:6px; color:var(--text);">🏛️ 4 Parallel Strips — Track Order &amp; Direction</div>
+        <div class="helper-text" style="margin-bottom:10px;">Tap <strong>👁️ #1–#4</strong> to light up one wired strip at a time (White bottom anchor + Amber upward pulse), pick which 45° corner is lit, and flip <strong>↑/↓</strong> if it pulses top-down.</div>
+        <div class="preset-row" style="margin-top:0; margin-bottom:10px;">
+          <button type="button" class="preset-btn" onclick="applyStripPreset('serp')">Serpentine (↑↓↑↓)</button>
+          <button type="button" class="preset-btn" onclick="applyStripPreset('up')">All Bot→Top (↑↑↑↑)</button>
+          <button type="button" class="preset-btn" onclick="applyStripPreset('down')">All Top→Bot (↓↓↓↓)</button>
+        </div>
+        <div id="stripMappingRows"></div>
+      </div>
+
+      <div class="align-box" id="grpSpiralOrient" style="display:none;">
+        <div style="font-size:0.8rem; font-weight:700; margin-bottom:8px; color:var(--text);">🌪️ Center Rod Spiral Orientation</div>
         <div class="form-group">
-          <label>Front Face / Start Quadrant</label>
+          <label>Spiral Start Quadrant</label>
           <div class="stepper">
             <button type="button" onclick="stepStripOffset(-1)">↺ -90°</button>
             <div class="stepper-val" id="stripOffsetDisplay">Quadrant 0 (Front)</div>
@@ -388,22 +410,15 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
         <label class="checkbox-row">
           <input type="checkbox" id="chkStripReverse" class="dirty-field">
           <div class="chk-text">
-            <span class="chk-title">Reverse Tower Wrap / Order (CW ↔ CCW)</span>
-            <span class="chk-desc">Flips the clockwise ordering around the 4 strips or spiral turns.</span>
-          </div>
-        </label>
-        <label class="checkbox-row" id="grpSerpentine">
-          <input type="checkbox" id="chkStripSerpentine" class="dirty-field" checked>
-          <div class="chk-text">
-            <span class="chk-title">Serpentine Zig-Zag Strip Wiring</span>
-            <span class="chk-desc">On = strips alternate Up/Down/Up/Down; Off = every strip wired Bottom-to-Top.</span>
+            <span class="chk-title">Reverse Spiral Wrap Direction</span>
+            <span class="chk-desc">If the spiral wraps counter-clockwise instead of clockwise when viewed from above, turn this on to reverse it.</span>
           </div>
         </label>
         <label class="checkbox-row" style="margin:0;">
           <input type="checkbox" id="chkVerticalFlip" class="dirty-field">
           <div class="chk-text">
             <span class="chk-title">Flip Vertical Direction (Bottom ↔ Top)</span>
-            <span class="chk-desc">Toggle if the <strong style="color:#ffaa00;">Amber</strong> pulse travels top-down instead of bottom-up.</span>
+            <span class="chk-desc">If the <strong style="color:#ffaa00;">Amber</strong> pulse travels top-down instead of bottom-up, turn this on.</span>
           </div>
         </label>
       </div>
@@ -907,9 +922,11 @@ let geomState = {
   ledReverse: false,
   stripOffset: 0,
   stripReverse: false,
-  stripSerpentine: true,
-  verticalFlip: false
+  verticalFlip: false,
+  stripPos: [0, 1, 2, 3],
+  stripDir: [0, 1, 0, 1]
 };
+let alignStripFocus = -1;
 
 const elLedLayout = document.getElementById('ledLayout');
 const elRingLeds = document.getElementById('ringLedsInput');
@@ -919,7 +936,6 @@ const elSpiralTurns = document.getElementById('spiralTurnsInput');
 const elRingFirst = document.getElementById('ringFirstSelect');
 const elLedReverse = document.getElementById('chkLedReverse');
 const elStripReverse = document.getElementById('chkStripReverse');
-const elStripSerp = document.getElementById('chkStripSerpentine');
 const elVertFlip = document.getElementById('chkVerticalFlip');
 
 function readGeomFromUI() {
@@ -933,7 +949,6 @@ function readGeomFromUI() {
   geomState.ledReverse = !!elLedReverse.checked;
   geomState.stripOffset = ((geomState.stripOffset % 4) + 4) % 4;
   geomState.stripReverse = !!elStripReverse.checked;
-  geomState.stripSerpentine = !!elStripSerp.checked;
   geomState.verticalFlip = !!elVertFlip.checked;
 }
 
@@ -945,6 +960,70 @@ function getLayoutTotal(g) {
   return g.ringLeds + g.spiralLeds;
 }
 
+const FACE_LABELS = ['🔴 45° Front-Right', '🟢 135° Back-Right', '🔵 225° Back-Left', '🟣 315° Front-Left'];
+
+function renderStripMappingRows() {
+  const container = document.getElementById('stripMappingRows');
+  if (!container) return;
+  let html = '';
+  for (let seg = 0; seg < 4; seg++) {
+    const isFocused = (alignActive && alignStripFocus === seg);
+    const pos = geomState.stripPos[seg];
+    const isTopDown = !!geomState.stripDir[seg];
+    html += `<div class="strip-row">
+      <button type="button" class="strip-id-btn ${isFocused ? 'active-toggle' : ''}" onclick="toggleStripIdentify(${seg})">${isFocused ? '⏹️ #' + (seg + 1) : '👁️ #' + (seg + 1)}</button>
+      <select class="strip-pos-sel" onchange="onStripPosChange(${seg}, this.value)">`;
+    for (let f = 0; f < 4; f++) {
+      html += `<option value="${f}" ${pos === f ? 'selected' : ''}>${FACE_LABELS[f]}</option>`;
+    }
+    html += `</select>
+      <button type="button" class="strip-dir-btn" onclick="toggleStripDir(${seg})">${isTopDown ? '↓ Top→Bot' : '↑ Bot→Top'}</button>
+    </div>`;
+  }
+  container.innerHTML = html;
+}
+
+window.toggleStripIdentify = function(seg) {
+  if (!alignActive) {
+    alignActive = true;
+    const btn = document.getElementById('btnToggleAlign');
+    btn.textContent = '⏹️ Stop Alignment Test';
+    btn.classList.remove('primary');
+    btn.classList.add('active-toggle');
+  }
+  alignStripFocus = (alignStripFocus === seg) ? -1 : seg;
+  if (alignStripFocus >= 0) alignSubMode = 0;
+  updateLedGeometryUI(true);
+};
+
+window.onStripPosChange = function(seg, val) {
+  const newPos = Math.max(0, Math.min(3, parseInt(val, 10) || 0));
+  const oldPos = geomState.stripPos[seg];
+  if (newPos !== oldPos) {
+    const other = geomState.stripPos.indexOf(newPos);
+    if (other >= 0 && other !== seg) {
+      geomState.stripPos[other] = oldPos;
+    }
+    geomState.stripPos[seg] = newPos;
+    setDirty(true);
+    updateLedGeometryUI(true);
+  }
+};
+
+window.toggleStripDir = function(seg) {
+  geomState.stripDir[seg] = geomState.stripDir[seg] ? 0 : 1;
+  setDirty(true);
+  updateLedGeometryUI(true);
+};
+
+window.applyStripPreset = function(mode) {
+  if (mode === 'serp') geomState.stripDir = [0, 1, 0, 1];
+  else if (mode === 'up') geomState.stripDir = [0, 0, 0, 0];
+  else geomState.stripDir = [1, 1, 1, 1];
+  setDirty(true);
+  updateLedGeometryUI(true);
+};
+
 function updateLedGeometryUI(pushAlignIfActive = true) {
   readGeomFromUI();
   const l = geomState.ledLayout;
@@ -953,16 +1032,23 @@ function updateLedGeometryUI(pushAlignIfActive = true) {
   const hasSpiral = (l === 2 || l === 4);
   const hasTower = hasStrips4 || hasSpiral;
   const hasBoth = hasRing && hasTower;
+  if (!hasStrips4) alignStripFocus = -1;
 
   document.getElementById('grpRingLeds').style.display = hasRing ? 'block' : 'none';
   document.getElementById('grpStripLeds').style.display = hasStrips4 ? 'block' : 'none';
   document.getElementById('grpSpiralLeds').style.display = hasSpiral ? 'grid' : 'none';
   document.getElementById('grpChainOrder').style.display = hasBoth ? 'block' : 'none';
   document.getElementById('grpRingOrient').style.display = hasRing ? 'block' : 'none';
-  document.getElementById('grpTowerOrient').style.display = hasTower ? 'block' : 'none';
-  document.getElementById('grpSerpentine').style.display = hasStrips4 ? 'flex' : 'none';
+  document.getElementById('grpStrips4Orient').style.display = hasStrips4 ? 'block' : 'none';
+  document.getElementById('grpSpiralOrient').style.display = hasSpiral ? 'block' : 'none';
   document.getElementById('alignZoneRow').style.display = (alignActive && hasBoth) ? 'flex' : 'none';
   document.getElementById('alignChainRow').style.display = hasBoth ? 'flex' : 'none';
+
+  document.querySelectorAll('.leg-ring').forEach(el => { el.style.display = hasRing ? 'inline-flex' : 'none'; });
+  document.querySelectorAll('.leg-strips4').forEach(el => { el.style.display = hasStrips4 ? 'inline-flex' : 'none'; });
+  document.querySelectorAll('.leg-spiral').forEach(el => { el.style.display = hasSpiral ? 'inline-flex' : 'none'; });
+  document.querySelectorAll('.leg-tower').forEach(el => { el.style.display = hasTower ? 'inline-flex' : 'none'; });
+
   const btnChain = document.getElementById('btnFlipChainOrder');
   if (btnChain) {
     btnChain.textContent = geomState.ringFirst
@@ -974,6 +1060,8 @@ function updateLedGeometryUI(pushAlignIfActive = true) {
   document.getElementById('ringOffsetDisplay').textContent = `Pixel ${geomState.ringOffset} of ${geomState.ringLeds}`;
   const quadNames = ['Quadrant 0 (Front)', 'Quadrant 1 (Right)', 'Quadrant 2 (Back)', 'Quadrant 3 (Left)'];
   document.getElementById('stripOffsetDisplay').textContent = quadNames[geomState.stripOffset] || 'Quadrant 0';
+
+  if (hasStrips4) renderStripMappingRows();
 
   const rawTotal = getLayoutTotal(geomState);
   const totalBadge = document.getElementById('totalLedsBadge');
@@ -990,7 +1078,7 @@ function updateLedGeometryUI(pushAlignIfActive = true) {
   }
 }
 
-[elLedLayout, elRingLeds, elStripLeds, elSpiralLeds, elSpiralTurns, elRingFirst, elLedReverse, elStripReverse, elStripSerp, elVertFlip].forEach(el => {
+[elLedLayout, elRingLeds, elStripLeds, elSpiralLeds, elSpiralTurns, elRingFirst, elLedReverse, elStripReverse, elVertFlip].forEach(el => {
   el.addEventListener('change', () => updateLedGeometryUI(true));
   if (el.tagName === 'INPUT' && el.type === 'number') {
     el.addEventListener('input', () => updateLedGeometryUI(false));
@@ -1022,6 +1110,7 @@ function sendAlignUpdate(active) {
   const payload = active ? {
     active: true,
     subMode: alignSubMode,
+    alignStrip: alignStripFocus,
     ledLayout: geomState.ledLayout,
     ringLeds: geomState.ringLeds,
     stripLeds: geomState.stripLeds,
@@ -1032,8 +1121,15 @@ function sendAlignUpdate(active) {
     ledReverse: geomState.ledReverse,
     stripOffset: geomState.stripOffset,
     stripReverse: geomState.stripReverse,
-    stripSerpentine: geomState.stripSerpentine,
-    verticalFlip: geomState.verticalFlip
+    verticalFlip: geomState.verticalFlip,
+    stripPos0: geomState.stripPos[0],
+    stripPos1: geomState.stripPos[1],
+    stripPos2: geomState.stripPos[2],
+    stripPos3: geomState.stripPos[3],
+    stripDir0: geomState.stripDir[0],
+    stripDir1: geomState.stripDir[1],
+    stripDir2: geomState.stripDir[2],
+    stripDir3: geomState.stripDir[3]
   } : { active: false };
 
   fetch('/api/led-align', {
@@ -1045,11 +1141,13 @@ function sendAlignUpdate(active) {
 function stopAlignmentTest() {
   if (!alignActive) return;
   alignActive = false;
+  alignStripFocus = -1;
   const btn = document.getElementById('btnToggleAlign');
   btn.textContent = '🎯 Start Live Alignment Test';
   btn.classList.remove('active-toggle');
   btn.classList.add('primary');
   document.getElementById('alignZoneRow').style.display = 'none';
+  renderStripMappingRows();
   sendAlignUpdate(false);
 }
 
@@ -1068,9 +1166,11 @@ window.toggleAlignmentTest = function() {
 
 window.setAlignSubMode = function(m) {
   alignSubMode = m;
+  alignStripFocus = -1;
   document.getElementById('btnZoneAll').classList.toggle('active-toggle', m === 0);
   document.getElementById('btnZoneRing').classList.toggle('active-toggle', m === 1);
   document.getElementById('btnZoneTower').classList.toggle('active-toggle', m === 2);
+  renderStripMappingRows();
   if (alignActive) sendAlignUpdate(true);
 };
 
@@ -1521,12 +1621,13 @@ function buildPreviewPoints(w, h, g) {
   const yTop = hasBoth ? h * 0.14 : h * 0.16;
 
   if (hasStrips4) {
-    const cols = 4;
+    const STRIP_ANGLES = [0.125, 0.375, 0.625, 0.875]; // 45°, 135°, 225°, 315°
     const S = g.stripLeds;
-    const rx = 44;
-    const ry = 13;
-    for (let col = 0; col < cols; col++) {
-      const angFrac = col * 0.25;
+    const rx = 46;
+    const ry = 14;
+    for (let seg = 0; seg < 4; seg++) {
+      const face = (g.stripPos && typeof g.stripPos[seg] === 'number') ? (g.stripPos[seg] & 3) : seg;
+      const angFrac = STRIP_ANGLES[face];
       const screenRad = Math.PI * 0.5 + angFrac * Math.PI * 2;
       const colX = cx + rx * Math.cos(screenRad);
       const depth = Math.sin(screenRad);
@@ -1534,7 +1635,7 @@ function buildPreviewPoints(w, h, g) {
       for (let row = 0; row < S; row++) {
         const hf = (S > 1) ? (row / (S - 1)) : 0.5;
         const y = yBot - hf * (yBot - yTop) + yOff;
-        pts.push({ x: colX, y, depth, angle: angFrac, height: hf, zone: 1, localIdx: col * S + row });
+        pts.push({ x: colX, y, depth, angle: angFrac, height: hf, zone: 1, segIdx: seg, faceIdx: face, localIdx: row });
       }
     }
   }
@@ -1625,22 +1726,34 @@ function renderAllVisualisers() {
       if (alignActive) {
         const cwSweep = ((previewStep / 2.2) % 32) / 32;
         const riseH = ((previewStep / 2.2) % 24) / 23;
+        const isStrips4 = (geomState.ledLayout === 1 || geomState.ledLayout === 3);
+        const FACE_HEX = ['#ff2020', '#20ff40', '#288cff', '#d23cff'];
         renderCanvasWithState(ctx, ringCanvas.width, ringCanvas.height, pts, (p) => {
           if (p.zone === 0) {
-            if (alignSubMode === 2) return { fill: '#22262d', alpha: 0.12 };
+            if (alignSubMode === 2 || (isStrips4 && alignStripFocus >= 0)) return { fill: '#22262d', alpha: 0.1 };
             if (p.localIdx === 0) return { fill: '#ff2020', alpha: 1.0 };
             if (p.localIdx === 1) return { fill: '#20ff40', alpha: 1.0 };
             if (circDist(p.angle, cwSweep) < 0.055) return { fill: '#00e5ff', alpha: 1.0 };
             return { fill: '#3b4a5e', alpha: 0.3 };
           } else {
-            if (alignSubMode === 1) return { fill: '#22262d', alpha: 0.12 };
-            if (p.height <= 0.22) {
-              if (circDist(p.angle, 0.0) < 0.065) return { fill: '#ff2020', alpha: 1.0 };
-              if (circDist(p.angle, 0.25) < 0.065) return { fill: '#20ff40', alpha: 1.0 };
+            if (alignSubMode === 1) return { fill: '#22262d', alpha: 0.1 };
+            if (isStrips4) {
+              if (alignStripFocus >= 0 && p.segIdx !== alignStripFocus) return { fill: '#22262d', alpha: 0.08 };
+              if (p.localIdx === 0) {
+                return { fill: (alignStripFocus >= 0) ? '#ffffff' : (FACE_HEX[p.faceIdx & 3] || '#ff2020'), alpha: 1.0 };
+              }
+              const hd = Math.abs(p.height - riseH);
+              if (hd < 0.18) return { fill: '#ffaa00', alpha: 0.35 + 0.65 * (1 - hd / 0.18) };
+              return { fill: '#3b4a5e', alpha: 0.25 };
+            } else {
+              if (p.height <= 0.22) {
+                if (circDist(p.angle, 0.0) < 0.065) return { fill: '#ff2020', alpha: 1.0 };
+                if (circDist(p.angle, 0.25) < 0.065) return { fill: '#20ff40', alpha: 1.0 };
+              }
+              const hd = Math.abs(p.height - riseH);
+              if (hd < 0.16) return { fill: '#ffaa00', alpha: 0.35 + 0.65 * (1 - hd / 0.16) };
+              return { fill: '#553a14', alpha: 0.25 };
             }
-            const hd = Math.abs(p.height - riseH);
-            if (hd < 0.16) return { fill: '#ffaa00', alpha: 0.35 + 0.65 * (1 - hd / 0.16) };
-            return { fill: '#553a14', alpha: 0.25 };
           }
         });
       } else {
@@ -1838,8 +1951,11 @@ function applyConfigToUI(cfg) {
   if (cfg.ledReverse !== undefined) elLedReverse.checked = !!cfg.ledReverse;
   if (cfg.stripOffset !== undefined) geomState.stripOffset = cfg.stripOffset;
   if (cfg.stripReverse !== undefined) elStripReverse.checked = !!cfg.stripReverse;
-  if (cfg.stripSerpentine !== undefined) elStripSerp.checked = !!cfg.stripSerpentine;
   if (cfg.verticalFlip !== undefined) elVertFlip.checked = !!cfg.verticalFlip;
+  for (let i = 0; i < 4; i++) {
+    if (cfg['stripPos' + i] !== undefined) geomState.stripPos[i] = cfg['stripPos' + i] & 3;
+    if (cfg['stripDir' + i] !== undefined) geomState.stripDir[i] = cfg['stripDir' + i] ? 1 : 0;
+  }
   updateLedGeometryUI(false);
 
   if (cfg.idleEffect !== undefined) document.getElementById('idleEffect').value = cfg.idleEffect;
@@ -2141,8 +2257,15 @@ document.getElementById('btnSave').onclick = () => {
     ledReverse: geomState.ledReverse,
     stripOffset: geomState.stripOffset,
     stripReverse: geomState.stripReverse,
-    stripSerpentine: geomState.stripSerpentine,
     verticalFlip: geomState.verticalFlip,
+    stripPos0: geomState.stripPos[0],
+    stripPos1: geomState.stripPos[1],
+    stripPos2: geomState.stripPos[2],
+    stripPos3: geomState.stripPos[3],
+    stripDir0: geomState.stripDir[0],
+    stripDir1: geomState.stripDir[1],
+    stripDir2: geomState.stripDir[2],
+    stripDir3: geomState.stripDir[3],
     idleEffect: isNaN(idleVal) ? 1 : idleVal,
     brightness: parseInt(brightSlider.value, 10),
     volume: parseInt(volSlider.value, 10),
@@ -2166,11 +2289,13 @@ document.getElementById('btnSave').onclick = () => {
 
   if (alignActive) {
     alignActive = false;
+    alignStripFocus = -1;
     const btn = document.getElementById('btnToggleAlign');
     btn.textContent = '🎯 Start Live Alignment Test';
     btn.classList.remove('active-toggle');
     btn.classList.add('primary');
     document.getElementById('alignZoneRow').style.display = 'none';
+    renderStripMappingRows();
   }
 
   saveModal.style.display = 'flex';

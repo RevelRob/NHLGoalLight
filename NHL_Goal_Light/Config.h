@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.25-beta"
+#define FIRMWARE_VERSION     "1.1.0.26-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -105,10 +105,12 @@ struct SystemConfig {
   bool led_ring_first;         // Combined modes: true=Ring wired first, false=Tower wired first
   uint16_t led_ring_offset;    // Ring pixel index facing Front / 12 o'clock (0..ring_leds-1)
   bool led_reverse;            // Reverse ring CW/CCW direction
-  uint8_t led_strip_offset;    // Which strip / quadrant (0..3) faces Front
-  bool led_strip_reverse;      // Reverse 4-strip / spiral CW/CCW direction
-  bool led_strip_serpentine;   // 4 strips: true=alternating Up/Down zig-zag, false=all Bottom-to-Top
-  bool led_vertical_flip;      // Flip Bottom <-> Top for 4 strips or spiral
+  uint8_t led_strip_offset;    // Spiral start quadrant (0..3)
+  bool led_strip_reverse;      // Reverse spiral CW/CCW direction
+  bool led_strip_serpentine;   // Legacy serpentine flag (migrated to strip_top_down[])
+  bool led_vertical_flip;      // Flip Bottom <-> Top for spiral
+  uint8_t strip_pos[4];        // Physical 45° corner (0=45° FR, 1=135° BR, 2=225° BL, 3=315° FL) per wired segment 0..3
+  bool strip_top_down[4];      // Wired direction per segment 0..3 (false=Bottom->Top, true=Top->Bottom)
   uint8_t idle_effect;         // 0=Dark / Off, 1=Team Colour Breathe, 2=Solid Team Colour, 3=Candle Flicker, 4=Orbit Sweep
 
   // Master Levels & Celebration
@@ -182,6 +184,9 @@ inline void clampGeometryConfig(SystemConfig &cfg) {
   if (cfg.spiral_turns > 12) cfg.spiral_turns = 12;
   if (cfg.led_ring_offset >= cfg.ring_leds) cfg.led_ring_offset %= cfg.ring_leds;
   cfg.led_strip_offset &= 0x03;
+  for (int i = 0; i < 4; i++) {
+    cfg.strip_pos[i] &= 0x03;
+  }
   if (cfg.idle_effect > 4) cfg.idle_effect = 1;
   cfg.num_leds = calcTotalLeds(cfg);
 }
@@ -210,6 +215,10 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.led_strip_reverse = false;
   cfg.led_strip_serpentine = true;
   cfg.led_vertical_flip = false;
+  for (int i = 0; i < 4; i++) {
+    cfg.strip_pos[i] = (uint8_t)i;          // 45° FR, 135° BR, 225° BL, 315° FL
+    cfg.strip_top_down[i] = (i % 2 == 1);   // Default serpentine ↑ ↓ ↑ ↓
+  }
   cfg.num_leds = calcTotalLeds(cfg);
   cfg.idle_effect = 1; // Team Colour Breathe
 
