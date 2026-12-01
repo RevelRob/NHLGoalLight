@@ -1246,6 +1246,8 @@ void setupWebServer() {
     json += "\"hornDuration\":" + String(config.celebration_sec) + ",";
     json += "\"effectStyle\":" + String(config.effect_style) + ",";
     json += "\"goalClassicRed\":" + String(config.goal_classic_red ? "true" : "false") + ",";
+    json += "\"beaconProfile\":" + String(config.beacon_profile) + ",";
+    json += "\"beaconDual\":" + String(config.beacon_dual ? "true" : "false") + ",";
     json += "\"alertOpponent\":" + String(config.alert_opponent_goal ? "true" : "false") + ",";
     json += "\"alertOpponentSound\":" + String(config.alert_opponent_sound ? "true" : "false") + ",";
     json += "\"alertPowerPlay\":" + String(config.alert_power_play ? "true" : "false") + ",";
@@ -1321,6 +1323,8 @@ void setupWebServer() {
     if (jsonExtractInt(body, "hornDuration", iVal)) config.celebration_sec = (uint8_t)constrain(iVal, 5, 30);
     if (jsonExtractInt(body, "effectStyle", iVal)) config.effect_style = (uint8_t)constrain(iVal, 0, 4);
     if (jsonExtractBool(body, "goalClassicRed", bVal)) config.goal_classic_red = bVal;
+    if (jsonExtractInt(body, "beaconProfile", iVal)) config.beacon_profile = (uint8_t)constrain(iVal, 0, 2);
+    if (jsonExtractBool(body, "beaconDual", bVal)) config.beacon_dual = bVal;
 
     if (jsonExtractBool(body, "alertOpponent", bVal)) config.alert_opponent_goal = bVal;
     if (jsonExtractBool(body, "alertOpponentSound", bVal)) config.alert_opponent_sound = bVal;
@@ -1616,6 +1620,8 @@ void setupWebServer() {
     String eventType = "goal";
     uint8_t effect = config.effect_style;
     uint8_t testSpeed = 0;
+    int8_t testBcnProf = -1;
+    int8_t testBcnDual = -1;
 
     if (server.hasArg("plain")) {
       String body = server.arg("plain");
@@ -1628,6 +1634,8 @@ void setupWebServer() {
       if (jsonExtractString(body, "event", sVal)) eventType = sVal;
       if (jsonExtractInt(body, "effect", iVal)) effect = (uint8_t)constrain(iVal, 0, 4);
       if (jsonExtractInt(body, "speed", iVal)) testSpeed = (uint8_t)constrain(iVal, 25, 250);
+      if (jsonExtractInt(body, "beaconProfile", iVal)) testBcnProf = (int8_t)constrain(iVal, 0, 2);
+      if (jsonExtractBool(body, "beaconDual", bVal)) testBcnDual = bVal ? 1 : 0;
     }
 
     if (eventType == "stop") {
@@ -1671,6 +1679,9 @@ void setupWebServer() {
           default: mode = LED_BEACON_GOAL; break;
         }
         leds.setMode(mode, durMs, testSpeed);
+        if (mode == LED_BEACON_GOAL) {
+          leds.setBeaconTestOverride(testBcnProf, testBcnDual);
+        }
       }
     }
     server.send(200, "application/json", "{\"success\":true}");
@@ -1863,6 +1874,8 @@ void loadConfiguration() {
   config.celebration_sec = prefs.getUChar("dur", DEFAULT_HORN_SEC);
   config.effect_style = prefs.getUChar("effect", 0);
   config.goal_classic_red = prefs.getBool("goal_red", false);
+  config.beacon_profile = prefs.getUChar("bcn_prof", 0);
+  config.beacon_dual = prefs.getBool("bcn_dual", false);
 
   config.alert_opponent_goal = prefs.getBool("opp", false);
   config.alert_opponent_sound = prefs.getBool("opp_snd", true);
@@ -1927,6 +1940,8 @@ void saveConfiguration() {
   prefs.putUChar("dur", config.celebration_sec);
   prefs.putUChar("effect", config.effect_style);
   prefs.putBool("goal_red", config.goal_classic_red);
+  prefs.putUChar("bcn_prof", config.beacon_profile);
+  prefs.putBool("bcn_dual", config.beacon_dual);
 
   prefs.putBool("opp", config.alert_opponent_goal);
   prefs.putBool("opp_snd", config.alert_opponent_sound);

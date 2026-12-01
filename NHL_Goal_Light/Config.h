@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.28-beta"
+#define FIRMWARE_VERSION     "1.1.0.29-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -136,6 +136,8 @@ struct SystemConfig {
   uint8_t celebration_sec;     // 5-30 seconds
   uint8_t effect_style;        // 0=Rotating Halogen Beacon, 1=Arena Strobe, 2=Team Colour Breathe, 3=Dual Siren Flasher, 4=Heartbeat Pulse
   bool goal_classic_red;       // false=Team Colours, true=Classic Goal Light Red
+  uint8_t beacon_profile;      // 0=Classic Halogen, 1=Symmetric Smooth, 2=Sharp Tail
+  bool beacon_dual;            // false=Single reflector, true=Dual opposed reflectors (180 deg)
 
   // Event Action Flags & Options (Events Tab)
   bool alert_opponent_goal;       // Alert on opponent goals
@@ -214,6 +216,7 @@ inline void clampGeometryConfig(SystemConfig &cfg) {
     else if (cfg.anim_speed[i] > 250) cfg.anim_speed[i] = 250;
   }
   if (cfg.idle_effect > 4) cfg.idle_effect = 1;
+  if (cfg.beacon_profile > 2) cfg.beacon_profile = 0;
   cfg.num_leds = calcTotalLeds(cfg);
 }
 
@@ -253,6 +256,8 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.celebration_sec = DEFAULT_HORN_SEC;
   cfg.effect_style = 0; // Rotating Halogen Beacon
   cfg.goal_classic_red = false; // Default to Team Colours (toggle to Classic Red)
+  cfg.beacon_profile = 0; // Classic Halogen
+  cfg.beacon_dual = false;
 
   cfg.alert_opponent_goal = false;
   cfg.alert_opponent_sound = true;

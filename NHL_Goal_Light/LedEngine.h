@@ -56,6 +56,10 @@ private:
   int8_t alignStripFocus; // -1 = All 4 strips, 0..3 = isolate wired segment
   uint8_t animSpeed[ANIM_SPEED_COUNT];
   uint8_t testSpeedOverride;
+  uint8_t beaconProfile;
+  bool beaconDual;
+  int8_t testBeaconProfileOverride;
+  int8_t testBeaconDualOverride;
   uint32_t lastCandleTick;
   const TeamData* activeTeam;
   LedCoord coords[MAX_TOTAL_LEDS];
@@ -218,6 +222,10 @@ public:
                 alignSubMode(0),
                 alignStripFocus(-1),
                 testSpeedOverride(0),
+                beaconProfile(0),
+                beaconDual(false),
+                testBeaconProfileOverride(-1),
+                testBeaconDualOverride(-1),
                 lastCandleTick(0),
                 activeTeam(&NHL_TEAMS[26]) { // Default to Toronto Maple Leafs (TOR)
     for (int i = 0; i < ANIM_SPEED_COUNT; i++) {
@@ -239,6 +247,8 @@ public:
     lightsEnabled = cfg.hw_lights_enabled;
     idleEffect = cfg.idle_effect;
     goalClassicRed = cfg.goal_classic_red;
+    beaconProfile = (cfg.beacon_profile <= 2) ? cfg.beacon_profile : 0;
+    beaconDual = cfg.beacon_dual;
     for (int i = 0; i < ANIM_SPEED_COUNT; i++) {
       animSpeed[i] = (cfg.anim_speed[i] >= 25 && cfg.anim_speed[i] <= 250) ? cfg.anim_speed[i] : 100;
     }
@@ -295,9 +305,16 @@ public:
     modeStartTime = millis();
     durationMs = duration;
     testSpeedOverride = (speedOverride >= 25 && speedOverride <= 250) ? speedOverride : 0;
+    testBeaconProfileOverride = -1;
+    testBeaconDualOverride = -1;
     animStep = 0;
     lastCandleTick = 0xFFFFFFFFUL;
     lastFrameTime = 0;
+  }
+
+  void setBeaconTestOverride(int8_t prof, int8_t dual) {
+    testBeaconProfileOverride = (prof >= 0 && prof <= 2) ? prof : -1;
+    testBeaconDualOverride = (dual >= 0) ? (dual ? 1 : 0) : -1;
   }
 
   LedMode getMode() const { return currentMode; }
@@ -411,33 +428,77 @@ private:
     return (float)(now - modeStartTime) * ((float)pct / 100.0f);
   }
 
-  // 1. Rotating Halogen Beacon: 3D cylindrical angular beam across Ring + Tower
+  static inline float evalBeaconBeam(float pAngle, float beamAngle, bool isTower4, uint8_t prof, bool dual) {
+    float ahead = wrap01(pAngle - beamAngle);
+    float behind = wrap01(beamAngle - pAngle);
+    float leadW = 0.16f;
+    float trailW = 0.30f;
+
+    if (prof == 0) {
+      // Classic Halogen: brisk smooth fade-in, longer trailing filament fade-out
+      leadW = isTower4 ? 0.26f : 0.16f;
+      trailW = isTower4 ? 0.42f : 0.30f;
+    } else if (prof == 1) {
+      // Symmetric Smooth: pure cosine crossfade around all 4 corners
+      leadW = isTower4 ? 0.34f : 0.22f;
+      trailW = leadW;
+    } else {
+      // Sharp Tail: punchy leading edge + long trailing fade-off
+      leadW = isTower4 ? 0.08f : 0.06f;
+      trailW = isTower4 ? 0.46f : 0.34f;
+    }
+
+    if (dual) {
+      leadW *= 0.68f;
+      trailW *= 0.68f;
+    }
+
+    float v = 0.0f;
+    if (ahead <= behind) {
+      if (ahead < leadW) {
+        v = 0.5f * (1.0f + cosf(PI * (ahead / leadW)));
+      }
+    } else {
+      if (behind < trailW) {
+        if (prof == 2) {
+          v = 1.0f - (behind / trailW);
+        } else {
+          v = 0.5f * (1.0f + cosf(PI * (behind / trailW)));
+        }
+      }
+    }
+    if (v <= 0.0f) return 0.0f;
+    float gammaExp = (prof == 2) ? 2.6f : 2.4f;
+    return powf(v, gammaExp);
+  }
+
+  // 1. Rotating Halogen Beacon: ~71 FPS gamma-corrected overlapping reflector beam
   void renderRotatingBeacon(unsigned long now) {
-    if (now - lastFrameTime < 25) return; // 40 FPS smooth rotation
+    if (now - lastFrameTime < 14) return; // ~71 FPS ultra-smooth sweep
     lastFrameTime = now;
 
-    strip.clear();
+    uint8_t prof = (testBeaconProfileOverride >= 0) ? (uint8_t)testBeaconProfileOverride : beaconProfile;
+    bool dual = (testBeaconDualOverride >= 0) ? (testBeaconDualOverride != 0) : beaconDual;
     float beamAngle = wrap01(getScaledMs(now, SPD_GOAL_BEACON) / 840.0f);
-    const float beamHalfAngle = 0.20f;
+    bool tower4Layout = (layout == LED_LAYOUT_STRIPS4 || layout == LED_LAYOUT_RING_STRIPS4);
+    float floorGlow = (prof == 2) ? 0.0f : 0.035f;
 
     for (uint16_t i = 0; i < numLeds; i++) {
-      float d = circDist(coords[i].angle, beamAngle);
-      if (d <= beamHalfAngle) {
-        float norm = d / beamHalfAngle;
-        float intensity = 1.0f - (norm * norm * 0.85f);
-        if (intensity < 0.1f) intensity = 0.1f;
-
-        uint8_t r = (uint8_t)(goalR() * intensity);
-        uint8_t g = (uint8_t)(goalG() * intensity);
-        uint8_t b = (uint8_t)(goalB() * intensity);
-
-        if (d < 0.055f) {
-          r = qadd8(r, 60);
-          g = qadd8(g, 60);
-          b = qadd8(b, 60);
-        }
-        strip.setPixelColor(coords[i].physIdx, strip.Color(r, g, b));
+      bool isTower4 = (coords[i].zone == 1) && tower4Layout;
+      float b = evalBeaconBeam(coords[i].angle, beamAngle, isTower4, prof, dual);
+      if (dual) {
+        float b2 = evalBeaconBeam(coords[i].angle, wrap01(beamAngle + 0.5f), isTower4, prof, dual);
+        if (b2 > b) b = b2;
       }
+
+      float total = floorGlow + b * (1.0f - floorGlow);
+      if (total > 1.0f) total = 1.0f;
+      float hot = powf(b, 5.0f) * 95.0f;
+
+      uint8_t r = qadd8((uint8_t)(goalR() * total), (uint8_t)hot);
+      uint8_t g = qadd8((uint8_t)(goalG() * total), (uint8_t)hot);
+      uint8_t bCol = qadd8((uint8_t)(goalB() * total), (uint8_t)hot);
+      strip.setPixelColor(coords[i].physIdx, strip.Color(r, g, bCol));
     }
 
     strip.show();

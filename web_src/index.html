@@ -472,6 +472,24 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
           <option value="4">❤️ Heartbeat Pulse (Urgent Goal Surge)</option>
         </select>
       </div>
+      <div id="grpBeaconOpts" class="align-box" style="margin-top:0; margin-bottom:14px;" data-hw="lights">
+        <div class="form-group" style="margin-bottom:10px;">
+          <label for="beaconProfileSelect">Halogen Fade Profile</label>
+          <select id="beaconProfileSelect" class="dirty-field">
+            <option value="0">🔆 Classic Halogen (Smooth In, Trailing Out)</option>
+            <option value="1">🌊 Symmetric Smooth (Equal Fade In &amp; Out)</option>
+            <option value="2">☄️ Sharp Tail (Snap-On, Long Fade-Off)</option>
+          </select>
+          <div class="helper-text">Controls how adjacent corners crossfade so 4 vertical strips sweep smoothly like a rotating reflector.</div>
+        </div>
+        <label class="checkbox-row" style="margin:0;">
+          <input type="checkbox" id="chkBeaconDual" class="dirty-field">
+          <div class="chk-text">
+            <span class="chk-title">🪞 Dual Opposed Reflectors (180°)</span>
+            <span class="chk-desc">Sweeps two opposing beams 180° apart instead of one single mirror.</span>
+          </div>
+        </label>
+      </div>
       <div class="form-group">
         <label class="checkbox-row" style="margin:0;">
           <input type="checkbox" id="chkGoalClassicRed" class="dirty-field">
@@ -1979,6 +1997,8 @@ function syncSpeedSlidersFromState() {
   });
   const idleGrp = document.getElementById('idleSpeedGroup');
   if (idleGrp) idleGrp.style.display = (getIdleSpeedSlot() >= 0) ? 'block' : 'none';
+  const bcnGrp = document.getElementById('grpBeaconOpts');
+  if (bcnGrp) bcnGrp.style.display = (getGoalSpeedSlot() === 0) ? 'block' : 'none';
 }
 
 bindSpeedSlider('goalSpeedSlider', 'goalSpeedVal', getGoalSpeedSlot);
@@ -2018,6 +2038,39 @@ function scheduleVisualiser() {
 function candlePseudo(tick, idx) {
   const x = Math.sin(tick * 12.9898 + idx * 78.233) * 43758.5453;
   return x - Math.floor(x);
+}
+
+function wrap01JS(x) {
+  const r = x % 1.0;
+  return r < 0 ? r + 1.0 : r;
+}
+
+function evalBeaconBeamJS(pAngle, beamAngle, isTower4, prof, dual) {
+  const ahead = wrap01JS(pAngle - beamAngle);
+  const behind = wrap01JS(beamAngle - pAngle);
+  let leadW = 0.16, trailW = 0.30;
+  if (prof === 0) {
+    leadW = isTower4 ? 0.26 : 0.16;
+    trailW = isTower4 ? 0.42 : 0.30;
+  } else if (prof === 1) {
+    leadW = isTower4 ? 0.34 : 0.22;
+    trailW = leadW;
+  } else {
+    leadW = isTower4 ? 0.08 : 0.06;
+    trailW = isTower4 ? 0.46 : 0.34;
+  }
+  if (dual) {
+    leadW *= 0.68;
+    trailW *= 0.68;
+  }
+  let v = 0;
+  if (ahead <= behind) {
+    if (ahead < leadW) v = 0.5 * (1 + Math.cos(Math.PI * (ahead / leadW)));
+  } else if (behind < trailW) {
+    v = (prof === 2) ? (1 - behind / trailW) : (0.5 * (1 + Math.cos(Math.PI * (behind / trailW))));
+  }
+  if (v <= 0) return 0;
+  return Math.pow(v, (prof === 2) ? 2.6 : 2.4);
 }
 
 function renderAllVisualisers() {
@@ -2111,6 +2164,10 @@ function renderAllVisualisers() {
       const effect = getGoalSpeedSlot();
       const tMs = scaledNowMs(nowMs, effect);
       const beamAngle = (tMs / 840) % 1.0;
+      const bcnProf = parseInt(document.getElementById('beaconProfileSelect').value, 10) || 0;
+      const bcnDual = !!document.getElementById('chkBeaconDual').checked;
+      const tower4Layout = (geomState.ledLayout === 1 || geomState.ledLayout === 3);
+      const bcnFloor = (bcnProf === 2) ? 0.0 : 0.04;
       const strobeStep = Math.floor(tMs / 45) % 24;
       const breatheAlpha = (Math.exp(Math.sin((tMs / 350) * Math.PI)) - 0.36787944) * (108 / 255);
       const sirenStep = Math.floor(tMs / 60) % 12;
@@ -2121,8 +2178,11 @@ function renderAllVisualisers() {
 
       drawDrawer('canvas-goal', (p) => {
         if (effect === 0) {
-          const d = circDist(p.angle, beamAngle);
-          return { fill: d < 0.055 ? '#ffffff' : goalHex, alpha: d < 0.2 ? Math.max(0.12, 1.0 - (d / 0.2) * 0.85) : 0.06 };
+          const isT4 = (p.zone === 1) && tower4Layout;
+          let b = evalBeaconBeamJS(p.angle, beamAngle, isT4, bcnProf, bcnDual);
+          if (bcnDual) b = Math.max(b, evalBeaconBeamJS(p.angle, (beamAngle + 0.5) % 1.0, isT4, bcnProf, bcnDual));
+          const alpha = Math.min(1.0, bcnFloor + b * (1.0 - bcnFloor));
+          return { fill: (Math.pow(b, 5) > 0.35) ? '#ffffff' : goalHex, alpha };
         } else if (effect === 1) {
           const flash = (strobeStep % 2 === 0);
           const phase = Math.floor(strobeStep / 4) % 3;
@@ -2304,6 +2364,8 @@ function applyConfigToUI(cfg) {
   }
   if (cfg.effectStyle !== undefined) document.getElementById('effectSelect').value = cfg.effectStyle;
   if (cfg.goalClassicRed !== undefined) document.getElementById('chkGoalClassicRed').checked = !!cfg.goalClassicRed;
+  if (cfg.beaconProfile !== undefined) document.getElementById('beaconProfileSelect').value = cfg.beaconProfile;
+  if (cfg.beaconDual !== undefined) document.getElementById('chkBeaconDual').checked = !!cfg.beaconDual;
   document.getElementById('chkOpponent').checked = !!cfg.alertOpponent;
   if (cfg.alertOpponentSound !== undefined) document.getElementById('chkOpponentSound').checked = !!cfg.alertOpponentSound;
   document.getElementById('chkPowerPlay').checked = !!cfg.alertPowerPlay;
@@ -2554,6 +2616,8 @@ document.getElementById('btnRunSimTest').onclick = () => {
       event: evName,
       effect: simEffect ? (parseInt(simEffect.value, 10) || 0) : 0,
       speed: animSpeed[spdSlot] || 100,
+      beaconProfile: parseInt(document.getElementById('beaconProfileSelect').value, 10) || 0,
+      beaconDual: !!document.getElementById('chkBeaconDual').checked,
       light: document.getElementById('chkSimLights').checked,
       horn: document.getElementById('chkSimHorn').checked,
       display: document.getElementById('chkSimDisplay').checked
@@ -2626,6 +2690,8 @@ document.getElementById('btnSave').onclick = () => {
     hornDuration: parseInt(hornSlider.value, 10),
     effectStyle: parseInt(document.getElementById('effectSelect').value, 10),
     goalClassicRed: document.getElementById('chkGoalClassicRed').checked,
+    beaconProfile: parseInt(document.getElementById('beaconProfileSelect').value, 10) || 0,
+    beaconDual: document.getElementById('chkBeaconDual').checked,
     alertOpponent: document.getElementById('chkOpponent').checked,
     alertOpponentSound: document.getElementById('chkOpponentSound').checked,
     alertPowerPlay: document.getElementById('chkPowerPlay').checked,
