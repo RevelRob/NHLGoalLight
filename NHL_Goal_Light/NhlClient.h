@@ -16,6 +16,7 @@ enum NhlGameState {
 };
 
 #define MAX_RECENT_PLAYS 6
+#define MAX_RECENT_RESUMES 6
 
 struct PlayHistoryItem {
   String desc;
@@ -48,6 +49,11 @@ struct GameStatus {
   unsigned long lastStoppageMillis;
   unsigned long lastResumeMillis;
   int stoppageSecondsRemaining;
+  unsigned long recentResumes[MAX_RECENT_RESUMES];
+  uint8_t recentResumeCount;
+  unsigned long lastGoalDetectedMillis;
+  int lastGoalCacheAge;
+  bool lastGoalWasTeam;
 };
 
 struct UpcomingGame {
@@ -70,6 +76,8 @@ struct UpcomingGame {
 struct NhlEvents {
   bool teamGoal;
   bool opponentGoal;
+  bool teamGoalCancelled;
+  bool opponentGoalCancelled;
   bool powerPlay;
   bool gameWin;
   bool periodStart;
@@ -135,6 +143,11 @@ private:
     currentStatus.lastStoppageMillis = 0;
     currentStatus.lastResumeMillis = 0;
     currentStatus.stoppageSecondsRemaining = 0;
+    currentStatus.recentResumeCount = 0;
+    for (int i = 0; i < MAX_RECENT_RESUMES; i++) currentStatus.recentResumes[i] = 0;
+    currentStatus.lastGoalDetectedMillis = 0;
+    currentStatus.lastGoalCacheAge = 0;
+    currentStatus.lastGoalWasTeam = false;
     lastClockTick = 0;
     upcoming.valid = false;
     pollIntervalMs = 2000;
@@ -219,8 +232,8 @@ public:
   bool takeEvents(NhlEvents &out) {
     lock();
     out = pendingEvents;
-    bool any = out.teamGoal || out.opponentGoal || out.powerPlay ||
-               out.gameWin || out.periodStart || out.intermissionChanged;
+    bool any = out.teamGoal || out.opponentGoal || out.teamGoalCancelled || out.opponentGoalCancelled ||
+               out.powerPlay || out.gameWin || out.periodStart || out.intermissionChanged;
     memset(&pendingEvents, 0, sizeof(pendingEvents));
     unlock();
     return any;
@@ -266,6 +279,22 @@ public:
   }
 
 private:
+  void recordResumeTimestamp(unsigned long ts) {
+    if (ts == 0) return;
+    if (currentStatus.recentResumeCount > 0) {
+      unsigned long prev = currentStatus.recentResumes[0];
+      unsigned long diff = (ts >= prev) ? (ts - prev) : (prev - ts);
+      if (diff < 4000UL) return;
+    }
+    for (int i = MAX_RECENT_RESUMES - 1; i > 0; i--) {
+      currentStatus.recentResumes[i] = currentStatus.recentResumes[i - 1];
+    }
+    currentStatus.recentResumes[0] = ts;
+    if (currentStatus.recentResumeCount < MAX_RECENT_RESUMES) {
+      currentStatus.recentResumeCount++;
+    }
+  }
+
   static void pollWorkerTask(void *param) {
     NhlClient *client = static_cast<NhlClient*>(param);
     while (true) {
@@ -731,6 +760,7 @@ private:
           elapsedPlayMs = (unsigned long)(currentStatus.stoppageSecondsRemaining - sec) * 1000UL;
         }
         currentStatus.lastResumeMillis = (millis() > elapsedPlayMs) ? (millis() - elapsedPlayMs) : millis();
+        recordResumeTimestamp(currentStatus.lastResumeMillis);
         currentStatus.lastStoppageMillis = 0;
         lastClockTick = millis();
         eventLog.log("[PUCK DROP] P%d resumed at %02d:%02d (stoppage was %lus)", currentStatus.period, currentStatus.secondsRemaining / 60, currentStatus.secondsRemaining % 60, stopDuration);
@@ -795,13 +825,31 @@ private:
                    teamAbbrev.c_str(), lastWatchedScore, watchedScore,
                    currentStatus.period, currentStatus.timeRemaining.c_str(),
                    currentStatus.apiCacheAge);
+      currentStatus.lastGoalDetectedMillis = millis();
+      currentStatus.lastGoalCacheAge = currentStatus.apiCacheAge;
+      currentStatus.lastGoalWasTeam = true;
       pendingEvents.teamGoal = true;
     } else if (opponentScore > lastOpponentScore) {
       eventLog.log("[NHL] OPP GOAL (%d->%d) P%d %s age %ds",
                    lastOpponentScore, opponentScore,
                    currentStatus.period, currentStatus.timeRemaining.c_str(),
                    currentStatus.apiCacheAge);
+      currentStatus.lastGoalDetectedMillis = millis();
+      currentStatus.lastGoalCacheAge = currentStatus.apiCacheAge;
+      currentStatus.lastGoalWasTeam = false;
       pendingEvents.opponentGoal = true;
+    }
+    if (watchedScore < lastWatchedScore) {
+      eventLog.log("[NHL] TEAM GOAL OVERTURNED (%d->%d) P%d %s",
+                   lastWatchedScore, watchedScore,
+                   currentStatus.period, currentStatus.timeRemaining.c_str());
+      pendingEvents.teamGoalCancelled = true;
+    }
+    if (opponentScore < lastOpponentScore) {
+      eventLog.log("[NHL] OPP GOAL OVERTURNED (%d->%d) P%d %s",
+                   lastOpponentScore, opponentScore,
+                   currentStatus.period, currentStatus.timeRemaining.c_str());
+      pendingEvents.opponentGoalCancelled = true;
     }
 
     checkVictory(watchedScore, opponentScore);
@@ -940,6 +988,10 @@ private:
         currentStatus.recentPlays[0].arrivalMillis = currentStatus.lastPlayMillis;
         currentStatus.recentPlays[0].arrivalEpoch = currentStatus.lastPlayEpoch;
         if (currentStatus.recentPlayCount < MAX_RECENT_PLAYS) currentStatus.recentPlayCount++;
+        if (newPlay.indexOf("Faceoff:") >= 0 &&
+            (currentStatus.recentResumeCount == 0 || (millis() - currentStatus.recentResumes[0] > 8000UL))) {
+          recordResumeTimestamp(millis());
+        }
       }
     } else if (currentStatus.state == STATE_LIVE) {
       if (currentStatus.lastPlay.length() == 0) {

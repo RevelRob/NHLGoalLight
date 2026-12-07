@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.29-beta"
+#define FIRMWARE_VERSION     "1.1.0.30-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -97,7 +97,11 @@ enum AnimSpeedSlot : uint8_t {
   SPD_IDLE_BREATHE   = 10,
   SPD_IDLE_CANDLE    = 11,
   SPD_IDLE_ORBIT     = 12,
-  ANIM_SPEED_COUNT   = 13
+  SPD_IDLE_STRIPES   = 13,
+  SPD_IDLE_AURORA    = 14,
+  SPD_IDLE_FIRE      = 15,
+  SPD_IDLE_SNOW      = 16,
+  ANIM_SPEED_COUNT   = 17
 };
 
 struct SystemConfig {
@@ -128,7 +132,7 @@ struct SystemConfig {
   bool led_vertical_flip;      // Flip Bottom <-> Top for spiral
   uint8_t strip_pos[4];        // Physical 45° corner (0=45° FL, 1=135° BL, 2=225° BR, 3=315° FR) per wired segment 0..3
   bool strip_top_down[4];      // Wired direction per segment 0..3 (false=Bottom->Top, true=Top->Bottom)
-  uint8_t idle_effect;         // 0=Dark / Off, 1=Team Colour Breathe, 2=Solid Team Colour, 3=Candle Flicker, 4=Orbit Sweep
+  uint8_t idle_effect;         // 0=Dark / Off, 1=Team Breathe, 2=Solid Team, 3=Candle, 4=Orbit, 5=Team Stripes, 6=Aurora, 7=Yule Fire, 8=Snowfall
 
   // Master Levels & Celebration
   uint8_t brightness;          // 0-255 scale
@@ -160,7 +164,14 @@ struct SystemConfig {
   uint8_t alert_game_win_effect;  // 0=Rainbow Wheel, 1=Rotating Beacon, 2=Arena Strobe
 
   // Broadcast Synchronisation
-  uint16_t broadcast_delay_sec;   // TV broadcast delay buffer (0 to 120 seconds)
+  uint16_t broadcast_delay_sec;   // TV broadcast delay buffer (0 to 180 seconds)
+  uint8_t feed_lag_sec;           // Learned NHL API upstream delay compensation (0..25 seconds)
+
+  // Companion WLED UDP Sync (DNRGB port 21324)
+  bool wled_enabled;
+  bool wled_events_only;
+  char wled_host[40];
+  uint16_t wled_leds;
 
   // Animation Speeds (percentage 25..250, 100 = 1.00x) & OTA Update Channel
   uint8_t anim_speed[ANIM_SPEED_COUNT];
@@ -215,8 +226,11 @@ inline void clampGeometryConfig(SystemConfig &cfg) {
     else if (cfg.anim_speed[i] < 25) cfg.anim_speed[i] = 25;
     else if (cfg.anim_speed[i] > 250) cfg.anim_speed[i] = 250;
   }
-  if (cfg.idle_effect > 4) cfg.idle_effect = 1;
+  if (cfg.idle_effect > 8) cfg.idle_effect = 1;
   if (cfg.beacon_profile > 2) cfg.beacon_profile = 0;
+  if (cfg.feed_lag_sec > 25) cfg.feed_lag_sec = 25;
+  if (cfg.wled_leds < 1) cfg.wled_leds = 60;
+  else if (cfg.wled_leds > 300) cfg.wled_leds = 300;
   cfg.num_leds = calcTotalLeds(cfg);
 }
 
@@ -279,6 +293,11 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.alert_game_win_effect = 0; // Rainbow
 
   cfg.broadcast_delay_sec = 0;
+  cfg.feed_lag_sec = 6;
+  cfg.wled_enabled = false;
+  cfg.wled_events_only = true;
+  cfg.wled_host[0] = '\0';
+  cfg.wled_leds = 60;
   for (int i = 0; i < ANIM_SPEED_COUNT; i++) {
     cfg.anim_speed[i] = 100;
   }

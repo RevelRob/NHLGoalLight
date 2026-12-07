@@ -91,6 +91,8 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 button.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 700; }
 button.primary:hover { opacity: 0.92; }
 button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--success); color: #7ee787; }
+button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accent); color: #ffb3b8; }
+.btn-mute { font-size: 0.78rem; padding: 9px 6px; min-width: 68px; }
 .checkbox-row {
   display: flex; align-items: flex-start; justify-content: flex-start; text-align: left; gap: 12px; margin-bottom: 10px; font-size: 0.88rem; cursor: pointer;
   padding: 9px 10px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); transition: background 0.2s;
@@ -199,7 +201,7 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
   <!-- ==================== TAB 1: LIVE DASHBOARD ==================== -->
   <div id="tab-live" class="tab-page active">
     <div class="card" id="cardLiveGame">
-      <h2><span>🏒 Game Status</span><span id="liveModePill" class="pill-info" style="display:none;">LIVE</span></h2>
+      <h2><span>🏒 Game Status</span><span style="display:flex; gap:6px; align-items:center;"><span id="liveMutePill" class="pill-info pill-warn" style="display:none;">🔇 MUTED</span><span id="liveModePill" class="pill-info" style="display:none;">LIVE</span></span></h2>
       <div id="liveScoreBoard">
         <div class="score-card">
           <div class="team-box"><span class="team-abbrev" id="liveAwayTeam">---</span><span class="team-score" id="liveAwayScore">-</span></div>
@@ -226,6 +228,19 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
           <button type="button" onclick="nudgeDelay(-1)">◀️ -1s</button>
           <button type="button" onclick="nudgeDelay(1)">▶️ +1s</button>
           <button type="button" onclick="nudgeDelay(5)">⏩ +5s</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span style="font-size:0.8rem; font-weight:700;">🔇 Mute This Game</span>
+          <span id="muteStatusHint" style="font-size:0.72rem; color:var(--text-muted);">Auto-resets next game</span>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn-mute" id="btnMuteAudio" data-hw="speaker" onclick="toggleGameMute('audio')">🔊 Audio</button>
+          <button type="button" class="btn-mute" id="btnMuteLights" data-hw="lights" onclick="toggleGameMute('lights')">💡 Lights</button>
+          <button type="button" class="btn-mute" id="btnMuteDisplay" data-hw="display" onclick="toggleGameMute('display')">📺 Display</button>
+          <button type="button" class="btn-mute" id="btnMuteAll" style="flex:0.85;" onclick="toggleGameMuteAll()">🔇 All</button>
         </div>
       </div>
     </div>
@@ -446,12 +461,44 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
           <option value="2">💡 Solid Team Colour Accent</option>
           <option value="3">🔥 Candle / Ember Flicker</option>
           <option value="4">💫 Orbit Sweep (Gentle Comet)</option>
+          <option value="5">🎨 Team Colour Stripes (2-Color Wave)</option>
+          <option value="6">🌌 Northern Lights (Aurora)</option>
+          <option value="7">🔥 Yule Fire (Rising Embers)</option>
+          <option value="8">❄️ Snowfall (Ice Drift)</option>
         </select>
         <div class="helper-text">Lighting style when no game event or alignment test is active.</div>
       </div>
       <div class="form-group speed-row" id="idleSpeedGroup">
         <label>Animation Speed: <strong id="idleSpeedVal" style="color:var(--accent);">1.00×</strong></label>
         <div class="slider-container"><input type="range" id="idleSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>🔗 Companion WLED Room Sync</span><span class="pill-info">UDP 21324</span></h2>
+      <label class="checkbox-row">
+        <input type="checkbox" id="chkWledEnabled" class="dirty-field">
+        <div class="chk-text">
+          <span class="chk-title">Stream Real-Time Effects to WLED</span>
+          <span class="chk-desc">Mirrors goal light frames over LAN UDP (DNRGB) and auto-restores WLED 2s after finishing.</span>
+        </div>
+      </label>
+      <div class="form-group" style="margin-top:10px;">
+        <label for="wledHostInput">WLED IP Address or Hostname</label>
+        <input type="text" id="wledHostInput" class="dirty-field" placeholder="e.g. 192.168.1.50 or wled-room.local" maxlength="39" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="grid-2">
+        <div>
+          <label for="wledLedsInput">WLED LED Count</label>
+          <input type="number" id="wledLedsInput" class="dirty-field" min="1" max="300" value="60">
+        </div>
+        <div>
+          <label for="wledModeSelect">Sync Trigger Mode</label>
+          <select id="wledModeSelect" class="dirty-field">
+            <option value="1">🚨 Events &amp; Alerts Only</option>
+            <option value="0">🌙 Always Mirror (Idle + Events)</option>
+          </select>
+        </div>
       </div>
     </div>
   </div>
@@ -682,6 +729,7 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
           <button type="button" onclick="syncWhistleOnTv()">⏸️ Whistle on TV</button>
           <button type="button" onclick="syncPuckDropOnTv()">🟢 Puck Drop on TV</button>
         </div>
+        <button type="button" class="primary" style="width:100%; margin-top:8px;" onclick="syncSawGoalOnTv()">🚨 I Just Saw the Goal on TV!</button>
         <div id="stoppageTapResult" style="font-size:0.76rem; text-align:center; min-height:16px; margin-top:6px; color:var(--text-muted);"></div>
       </div>
 
@@ -700,6 +748,16 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
         <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">NHL Server Time (UTC)</div><div id="diagApiDate" style="font-weight:700; margin-top:2px;">--:--:--</div></div>
         <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">Cloudflare Cache Age</div><div id="diagCacheAge" style="font-weight:700; margin-top:2px;">-- s</div></div>
         <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">Last Play Latency</div><div id="diagPlayLag" style="font-weight:700; color:#58a6ff; margin-top:2px;">-- s ago</div></div>
+      </div>
+      <div style="background:#11141a; padding:10px; border-radius:8px; border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-size:0.8rem;">
+        <div>
+          <div style="color:var(--text-muted); font-size:0.7rem; text-transform:uppercase;">Learned API Feed Lag Compensation</div>
+          <div id="diagFeedLag" style="font-weight:700; color:#4ade80; margin-top:2px;">6s</div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" style="flex:none; padding:5px 10px; font-size:0.75rem;" onclick="nudgeFeedLag(-1)">-1s</button>
+          <button type="button" style="flex:none; padding:5px 10px; font-size:0.75rem;" onclick="nudgeFeedLag(1)">+1s</button>
+        </div>
       </div>
       <div class="btn-row">
         <button type="button" onclick="copyLiveFeedDebug()">📋 Copy Live Feed JSON</button>
@@ -892,17 +950,17 @@ button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--suc
 
 <script>
 const TEAMS = [
-  ["ANA", "Anaheim Ducks", "#F47A38"], ["BOS", "Boston Bruins", "#FFB81C"], ["BUF", "Buffalo Sabres", "#002654"],
-  ["CGY", "Calgary Flames", "#C8102E"], ["CAR", "Carolina Hurricanes", "#CC0000"], ["CHI", "Chicago Blackhawks", "#CF0A2C"],
-  ["COL", "Colorado Avalanche", "#6F263D"], ["CBJ", "Columbus Blue Jackets", "#002654"], ["DAL", "Dallas Stars", "#006847"],
-  ["DET", "Detroit Red Wings", "#CE1126"], ["EDM", "Edmonton Oilers", "#041E42"], ["FLA", "Florida Panthers", "#041E42"],
-  ["LAK", "Los Angeles Kings", "#111111"], ["MIN", "Minnesota Wild", "#154734"], ["MTL", "Montreal Canadiens", "#AF1E2D"],
-  ["NSH", "Nashville Predators", "#FFB81C"], ["NJD", "New Jersey Devils", "#CE1126"], ["NYI", "New York Islanders", "#00539B"],
-  ["NYR", "New York Rangers", "#0038A8"], ["OTT", "Ottawa Senators", "#C8102E"], ["PHI", "Philadelphia Flyers", "#F74902"],
-  ["PIT", "Pittsburgh Penguins", "#FCB514"], ["SJS", "San Jose Sharks", "#006D75"], ["SEA", "Seattle Kraken", "#001628"],
-  ["STL", "St. Louis Blues", "#002F87"], ["TBL", "Tampa Bay Lightning", "#002868"], ["TOR", "Toronto Maple Leafs", "#00205B"],
-  ["UTA", "Utah Hockey Club", "#71AFE5"], ["VAN", "Vancouver Canucks", "#00205B"], ["VGK", "Vegas Golden Knights", "#B4975A"],
-  ["WSH", "Washington Capitals", "#041E42"], ["WPG", "Winnipeg Jets", "#041E42"]
+  ["ANA", "Anaheim Ducks", "#F47A38", "#B9975B"], ["BOS", "Boston Bruins", "#FFB81C", "#F5F5FA"], ["BUF", "Buffalo Sabres", "#002654", "#FCB514"],
+  ["CGY", "Calgary Flames", "#C8102E", "#F1BE48"], ["CAR", "Carolina Hurricanes", "#CC0000", "#F5F5FA"], ["CHI", "Chicago Blackhawks", "#CF0A2C", "#F5F5FA"],
+  ["COL", "Colorado Avalanche", "#6F263D", "#236192"], ["CBJ", "Columbus Blue Jackets", "#002654", "#CE1126"], ["DAL", "Dallas Stars", "#006847", "#8F8F8C"],
+  ["DET", "Detroit Red Wings", "#CE1126", "#FFFFFF"], ["EDM", "Edmonton Oilers", "#041E42", "#FF4C00"], ["FLA", "Florida Panthers", "#041E42", "#C8102E"],
+  ["LAK", "Los Angeles Kings", "#111111", "#A2AAAD"], ["MIN", "Minnesota Wild", "#154734", "#A6192E"], ["MTL", "Montreal Canadiens", "#AF1E2D", "#192168"],
+  ["NSH", "Nashville Predators", "#FFB81C", "#041E42"], ["NJD", "New Jersey Devils", "#CE1126", "#F5F5FA"], ["NYI", "New York Islanders", "#00539B", "#F47920"],
+  ["NYR", "New York Rangers", "#0038A8", "#CE1126"], ["OTT", "Ottawa Senators", "#C8102E", "#D69F3D"], ["PHI", "Philadelphia Flyers", "#F74902", "#F5F5FA"],
+  ["PIT", "Pittsburgh Penguins", "#FCB514", "#F5F5FA"], ["SJS", "San Jose Sharks", "#006D75", "#EA7200"], ["SEA", "Seattle Kraken", "#001628", "#99D9D9"],
+  ["STL", "St. Louis Blues", "#002F87", "#FCB514"], ["TBL", "Tampa Bay Lightning", "#002868", "#FFFFFF"], ["TOR", "Toronto Maple Leafs", "#00205B", "#FFFFFF"],
+  ["UTA", "Utah Hockey Club", "#71AFE5", "#F5F5FA"], ["VAN", "Vancouver Canucks", "#00205B", "#00843D"], ["VGK", "Vegas Golden Knights", "#B4975A", "#333F48"],
+  ["WSH", "Washington Capitals", "#041E42", "#C8102E"], ["WPG", "Winnipeg Jets", "#041E42", "#004C97"]
 ];
 
 const teamSelect = document.getElementById('teamSelect');
@@ -1284,8 +1342,10 @@ const liveDelayVal = document.getElementById('liveDelayVal');
 
 let liveClockState = {
   active: false, period: 1, officialSeconds: 0, running: false, inIntermission: false,
-  delaySec: 0, stoppageSeconds: 0, stoppageElapsed: 9999, resumeElapsed: 9999, lastSyncTime: Date.now()
+  delaySec: 0, feedLagSec: 6, stoppageSeconds: 0, stoppageElapsed: 9999, resumeElapsed: 9999,
+  recentResumes: [], lastSyncTime: Date.now()
 };
+let gameMuteState = { active: false, gameId: 0, audio: false, lights: false, display: false };
 let tvClock = { initialized: false, period: 1, secondsRemaining: 0, running: false, inIntermission: false };
 let arenaHistory = [];
 let lastUserDelayChange = 0;
@@ -1742,18 +1802,132 @@ window.syncWhistleOnTv = function() {
 
 window.syncPuckDropOnTv = function() {
   const resEl = document.getElementById('stoppageTapResult');
-  const elapsed = Math.max(0, Math.floor((Date.now() - liveClockState.lastSyncTime) / 1000));
-  const resumeElapsed = (typeof liveClockState.resumeElapsed === 'number' && liveClockState.resumeElapsed < 9000)
-    ? (liveClockState.resumeElapsed + elapsed) : -1;
-  if (resumeElapsed < 0 || resumeElapsed > 300) {
+  const elapsedSinceSync = Math.max(0, Math.floor((Date.now() - liveClockState.lastSyncTime) / 1000));
+  const candidates = [];
+  if (Array.isArray(liveClockState.recentResumes)) {
+    liveClockState.recentResumes.forEach(e => {
+      const val = e + elapsedSinceSync;
+      if (val >= 0 && val <= 300) candidates.push(val);
+    });
+  }
+  if (typeof liveClockState.resumeElapsed === 'number' && liveClockState.resumeElapsed < 9000) {
+    const val = liveClockState.resumeElapsed + elapsedSinceSync;
+    if (val >= 0 && val <= 300) candidates.push(val);
+  }
+  if (candidates.length === 0) {
     if (resEl) resEl.innerHTML = '<span style="color:#f87171;">⚠️ No recent puck drop detected yet.</span>';
     return;
   }
-  const d = Math.min(120, resumeElapsed);
+  const curD = liveClockState.delaySec || 0;
+  let best = candidates[0];
+  let bestDiff = Math.abs(best - curD);
+  for (let i = 1; i < candidates.length; i++) {
+    const diff = Math.abs(candidates[i] - curD);
+    if (diff < bestDiff) { best = candidates[i]; bestDiff = diff; }
+  }
+  const d = Math.max(0, Math.min(180, best));
   sendQuickDelay(d);
   tickTvClock();
   if (resEl) resEl.innerHTML = `<span style="color:#4ade80;">🎯 Faceoff synced! Delay: ${d}s</span>`;
   showToast(`🎯 Faceoff Synced (${d}s)`);
+};
+
+window.syncSawGoalOnTv = function() {
+  const resEl = document.getElementById('stoppageTapResult');
+  fetch('/api/sync-saw-goal', { method: 'POST' })
+    .then(r => r.json())
+    .then(data => {
+      if (!data.success) {
+        if (resEl) resEl.innerHTML = `<span style="color:#f87171;">⚠️ ${data.message || 'No recent goal detected.'}</span>`;
+        showToast('⚠️ No recent goal detected');
+        return;
+      }
+      if (typeof data.broadcastDelay === 'number') {
+        lastUserDelayChange = Date.now();
+        updateDelayDisplays(data.broadcastDelay);
+        tickTvClock();
+      }
+      if (typeof data.feedLagSec === 'number') {
+        liveClockState.feedLagSec = data.feedLagSec;
+        const fl = document.getElementById('diagFeedLag');
+        if (fl) fl.textContent = data.feedLagSec + 's';
+      }
+      if (resEl) resEl.innerHTML = `<span style="color:#4ade80;">🚨 ${data.message}</span>`;
+      showToast(`🚨 ${data.mode === 'lag' ? 'Feed Lag Tuned!' : 'TV Delay Synced!'}`);
+    })
+    .catch(() => showToast('⚠️ Calibration failed'));
+};
+
+window.nudgeFeedLag = function(delta) {
+  const cur = (typeof liveClockState.feedLagSec === 'number') ? liveClockState.feedLagSec : 6;
+  const next = Math.max(0, Math.min(25, cur + delta));
+  liveClockState.feedLagSec = next;
+  const fl = document.getElementById('diagFeedLag');
+  if (fl) fl.textContent = next + 's';
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ feedLagSec: next })
+  }).then(() => showToast(`⏱️ Feed lag: ${next}s`)).catch(console.error);
+};
+
+function renderGameMuteUI() {
+  const bA = document.getElementById('btnMuteAudio');
+  const bL = document.getElementById('btnMuteLights');
+  const bD = document.getElementById('btnMuteDisplay');
+  const bAll = document.getElementById('btnMuteAll');
+  const pill = document.getElementById('liveMutePill');
+  const hint = document.getElementById('muteStatusHint');
+  if (bA) {
+    bA.classList.toggle('active-mute', !!gameMuteState.audio);
+    bA.textContent = gameMuteState.audio ? '🔇 Audio Muted' : '🔊 Audio';
+  }
+  if (bL) {
+    bL.classList.toggle('active-mute', !!gameMuteState.lights);
+    bL.textContent = gameMuteState.lights ? '🚫 Lights Muted' : '💡 Lights';
+  }
+  if (bD) {
+    bD.classList.toggle('active-mute', !!gameMuteState.display);
+    bD.textContent = gameMuteState.display ? '🚫 Display Muted' : '📺 Display';
+  }
+  const any = !!(gameMuteState.audio || gameMuteState.lights || gameMuteState.display);
+  if (bAll) {
+    bAll.classList.toggle('active-mute', any);
+    bAll.textContent = any ? '🔊 Unmute' : '🔇 All';
+  }
+  if (pill) pill.style.display = any ? 'inline-block' : 'none';
+  if (hint) hint.textContent = any ? 'Silenced for this game only' : 'Auto-resets next game';
+}
+
+window.toggleGameMute = function(which) {
+  const nextVal = !gameMuteState[which];
+  const payload = {};
+  payload[which] = nextVal;
+  fetch('/api/game-mute', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  })
+  .then(r => r.json())
+  .then(res => {
+    if (res && res.gameMute) gameMuteState = res.gameMute;
+    renderGameMuteUI();
+    showToast(nextVal ? `🔇 ${which.toUpperCase()} muted for this game` : `🔊 ${which.toUpperCase()} unmuted`);
+  })
+  .catch(() => showToast('⚠️ Mute update failed'));
+};
+
+window.toggleGameMuteAll = function() {
+  const any = !!(gameMuteState.audio || gameMuteState.lights || gameMuteState.display);
+  fetch('/api/game-mute', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ all: !any })
+  })
+  .then(r => r.json())
+  .then(res => {
+    if (res && res.gameMute) gameMuteState = res.gameMute;
+    renderGameMuteUI();
+    showToast(!any ? '🔇 Muted all enabled outputs for this game' : '🔊 Game unmuted');
+  })
+  .catch(() => showToast('⚠️ Mute update failed'));
 };
 
 function updateDelayDisplays(v) {
@@ -1816,9 +1990,50 @@ window.toggleEventDrawer = function(eventName) {
   if (!isOpen) scheduleVisualiser();
 };
 
-function getTeamColourHex(abbrev) {
+function hexToRgb(hex) {
+  const h = (hex || '#e63946').replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16) || 0xe63946;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function liftRgbJS([r, g, b], peak) {
+  const mx = Math.max(r, g, b);
+  if (mx === 0 || mx >= peak) return [r, g, b];
+  return [Math.min(255, Math.round(r * peak / mx)), Math.min(255, Math.round(g * peak / mx)), Math.min(255, Math.round(b * peak / mx))];
+}
+function rgbHue01JS([r, g, b]) {
+  const rf = r / 255, gf = g / 255, bf = b / 255;
+  const mx = Math.max(rf, gf, bf), mn = Math.min(rf, gf, bf), d = mx - mn;
+  const sat = mx > 0.001 ? d / mx : 0;
+  if (d < 0.001) return [0, sat];
+  let h = (mx === rf) ? ((gf - bf) / d + (gf < bf ? 6 : 0)) : (mx === gf ? ((bf - rf) / d + 2) : ((rf - gf) / d + 4));
+  return [h / 6, sat];
+}
+function getTeamRgbPair(abbrev) {
   const t = TEAMS.find(item => item[0] === abbrev);
-  return t ? t[2] : '#e63946';
+  const p = liftRgbJS(hexToRgb(t ? t[2] : '#e63946'), 240);
+  const s = liftRgbJS(hexToRgb(t ? t[3] : '#ffffff'), 230);
+  const [h1, s1] = rgbHue01JS(p), [h2, s2] = rgbHue01JS(s);
+  const direct = (s1 < 0.15 || s2 < 0.15 || circDist(h1, h2) < 0.125);
+  return { pri: p, sec: s, direct };
+}
+function rgbStr([r, g, b]) { return `rgb(${r},${g},${b})`; }
+function blendTeamJS(pair, w) {
+  const cl = Math.max(0, Math.min(1, w));
+  const [p, s] = [pair.pri, pair.sec];
+  let rgb;
+  if (pair.direct) {
+    rgb = [Math.round(p[0] + (s[0] - p[0]) * cl), Math.round(p[1] + (s[1] - p[1]) * cl), Math.round(p[2] + (s[2] - p[2]) * cl)];
+  } else if (cl < 0.5) {
+    const k = 1 - 2 * cl;
+    rgb = [Math.round(p[0] * k), Math.round(p[1] * k), Math.round(p[2] * k)];
+  } else {
+    const k = 2 * cl - 1;
+    rgb = [Math.round(s[0] * k), Math.round(s[1] * k), Math.round(s[2] * k)];
+  }
+  return rgbStr(rgb);
+}
+function getTeamColourHex(abbrev) {
+  return rgbStr(getTeamRgbPair(abbrev).pri);
 }
 
 function circDist(a, b) {
@@ -1930,14 +2145,15 @@ function renderCanvasWithState(ctx, w, h, pts, getColor) {
   }
 }
 
-// ==================== ANIMATION SPEEDS (13 SLOTS, 25..250%) ====================
-let animSpeed = [100,100,100,100,100,100,100,100,100,100,100,100,100];
+// ==================== ANIMATION SPEEDS (17 SLOTS, 25..250%) ====================
+let animSpeed = [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100];
 
 function getIdleSpeedSlot() {
   const ie = parseInt(document.getElementById('idleEffect').value, 10);
   if (ie === 1) return 10;
   if (ie === 3) return 11;
   if (ie === 4) return 12;
+  if (ie >= 5 && ie <= 8) return ie + 8; // 5->13, 6->14, 7->15, 8->16
   return -1;
 }
 
@@ -2130,15 +2346,38 @@ function renderAllVisualisers() {
         const headAngle = (scaledNowMs(nowMs, 12) / 2160) % 1.0;
         const breatheVal = (Math.exp(Math.sin((scaledNowMs(nowMs, 10) / 2200) * Math.PI)) - 0.36787944) * (108 / 255);
         const candleTick = Math.floor(scaledNowMs(nowMs, 11) / 70);
+        const teamPair = getTeamRgbPair(teamSelect.value);
+        const stripePhase = (scaledNowMs(nowMs, 13) / 3600) % 1.0;
+        const aurT = scaledNowMs(nowMs, 14) / 1000;
+        const fireT = scaledNowMs(nowMs, 15) / 1000;
+        const snowT = scaledNowMs(nowMs, 16) / 1000;
         renderCanvasWithState(ctx, ringCanvas.width, ringCanvas.height, pts, (p) => {
           if (idleEff === 0) return { fill: '#333333', alpha: 0.08 };
           if (idleEff === 1) return { fill: teamHex, alpha: Math.max(0.08, Math.min(1.0, breatheVal)) };
-          if (idleEff === 2) return { fill: teamHex, alpha: 0.78 };
-          if (idleEff === 3) {
-            return { fill: teamHex, alpha: 0.14 + 0.78 * candlePseudo(candleTick, p.localIdx) };
+          if (idleEff === 2) return { fill: teamHex, alpha: 0.85 };
+          if (idleEff === 3) return { fill: teamHex, alpha: 0.14 + 0.78 * candlePseudo(candleTick, p.localIdx) };
+          if (idleEff === 4) {
+            const d = circDist(p.angle, headAngle);
+            return { fill: teamHex, alpha: d < 0.05 ? 0.85 : (d < 0.14 ? 0.28 : 0.06) };
           }
-          const d = circDist(p.angle, headAngle);
-          return { fill: teamHex, alpha: d < 0.05 ? 0.85 : (d < 0.14 ? 0.28 : 0.06) };
+          if (idleEff === 5) {
+            const w = 0.5 + 0.5 * Math.sin(Math.PI * 2 * (p.angle * 2 + p.height * 0.6 - stripePhase));
+            return { fill: blendTeamJS(teamPair, w), alpha: 0.92 };
+          }
+          if (idleEff === 6) {
+            const w1 = 0.5 + 0.5 * Math.sin(Math.PI * 2 * p.angle * 2 + aurT * 0.85 + p.height * 2.2);
+            const w2 = 0.5 + 0.5 * Math.cos(Math.PI * 2 * p.angle - aurT * 0.55 + p.height * 3.1);
+            const lum = 0.35 + 0.65 * w1;
+            return { fill: rgbStr([Math.round((18 + w2 * 125) * lum), Math.round((185 * (1 - w2 * 0.55) + 35) * lum), Math.round((120 + w2 * 130) * lum)]), alpha: 0.94 };
+          }
+          if (idleEff === 7) {
+            const fl = 0.5 + 0.5 * Math.sin(fireT * 7.2 + p.localIdx * 1.9 + p.angle * 9) * Math.cos(fireT * 4.5 - p.height * 5);
+            const heat = Math.max(0.1, Math.min(1.0, 1.0 - p.height * 0.65 + (fl - 0.5) * 0.55));
+            return { fill: rgbStr([Math.round(255 * heat), Math.round(120 * Math.pow(heat, 1.8)), Math.round(16 * Math.pow(heat, 3))]), alpha: 0.95 };
+          }
+          const fall = wrap01JS(p.height + snowT * 0.35 + p.angle * 1.7 + ((p.segIdx || 0) * 0.23));
+          const flake = Math.pow(fall < 0.14 ? (1 - fall / 0.14) : 0, 2.2);
+          return { fill: rgbStr([Math.min(255, Math.round(8 + flake * 230)), Math.min(255, Math.round(24 + flake * 225)), Math.min(255, Math.round(62 + flake * 193))]), alpha: 0.92 };
         });
       }
 
@@ -2376,8 +2615,17 @@ function applyConfigToUI(cfg) {
   document.getElementById('chkWin').checked = !!cfg.alertWin;
   if (cfg.alertWinSound !== undefined) document.getElementById('chkWinSound').checked = !!cfg.alertWinSound;
   if (cfg.broadcastDelay !== undefined) updateDelayDisplays(cfg.broadcastDelay);
+  if (cfg.feedLagSec !== undefined) {
+    liveClockState.feedLagSec = cfg.feedLagSec;
+    const fl = document.getElementById('diagFeedLag');
+    if (fl) fl.textContent = cfg.feedLagSec + 's';
+  }
+  if (cfg.wledEnabled !== undefined) document.getElementById('chkWledEnabled').checked = !!cfg.wledEnabled;
+  if (cfg.wledHost !== undefined) document.getElementById('wledHostInput').value = cfg.wledHost || '';
+  if (cfg.wledLeds !== undefined) document.getElementById('wledLedsInput').value = cfg.wledLeds || 60;
+  if (cfg.wledEventsOnly !== undefined) document.getElementById('wledModeSelect').value = cfg.wledEventsOnly ? '1' : '0';
   if (Array.isArray(cfg.animSpeed)) {
-    for (let i = 0; i < 13 && i < cfg.animSpeed.length; i++) {
+    for (let i = 0; i < 17 && i < cfg.animSpeed.length; i++) {
       animSpeed[i] = Math.max(25, Math.min(250, parseInt(cfg.animSpeed[i], 10) || 100));
     }
   }
@@ -2471,6 +2719,11 @@ function refreshStatus() {
         catch(e) { document.getElementById('diagApiDate').textContent = s.game.apiDate; }
       }
       if (typeof s.game.apiAge !== 'undefined') document.getElementById('diagCacheAge').textContent = s.game.apiAge + 's';
+      if (typeof s.game.feedLagSec === 'number') {
+        liveClockState.feedLagSec = s.game.feedLagSec;
+        const fl = document.getElementById('diagFeedLag');
+        if (fl) fl.textContent = s.game.feedLagSec + 's';
+      }
 
       liveClockState.active = true;
       const newPeriod = s.game.period || 1;
@@ -2483,6 +2736,7 @@ function refreshStatus() {
       liveClockState.officialSeconds = newOfficialSec;
       liveClockState.stoppageElapsed = (typeof s.game.stoppageElapsed === 'number') ? s.game.stoppageElapsed : 9999;
       liveClockState.resumeElapsed = (typeof s.game.resumeElapsed === 'number') ? s.game.resumeElapsed : 9999;
+      liveClockState.recentResumes = Array.isArray(s.game.recentResumes) ? s.game.recentResumes : [];
       liveClockState.stoppageSeconds = (typeof s.game.stoppageSeconds === 'number') ? s.game.stoppageSeconds : newOfficialSec;
       liveClockState.lastSyncTime = Date.now();
 
@@ -2584,6 +2838,10 @@ function refreshStatus() {
         }
       }
     }
+    if (s.gameMute) {
+      gameMuteState = s.gameMute;
+      renderGameMuteUI();
+    }
     if (s.ota) renderOtaUpdateState(s.ota, s.system ? s.system.version : '');
   }).catch(() => {});
 }
@@ -2618,6 +2876,7 @@ document.getElementById('btnRunSimTest').onclick = () => {
       speed: animSpeed[spdSlot] || 100,
       beaconProfile: parseInt(document.getElementById('beaconProfileSelect').value, 10) || 0,
       beaconDual: !!document.getElementById('chkBeaconDual').checked,
+      goalClassicRed: !!document.getElementById('chkGoalClassicRed').checked,
       light: document.getElementById('chkSimLights').checked,
       horn: document.getElementById('chkSimHorn').checked,
       display: document.getElementById('chkSimDisplay').checked
@@ -2702,7 +2961,12 @@ document.getElementById('btnSave').onclick = () => {
     alertWin: document.getElementById('chkWin').checked,
     alertWinSound: document.getElementById('chkWinSound').checked,
     broadcastDelay: liveClockState.delaySec || 0,
-    animSpeed: animSpeed.slice(0, 13),
+    feedLagSec: (typeof liveClockState.feedLagSec === 'number') ? liveClockState.feedLagSec : 6,
+    wledEnabled: !!document.getElementById('chkWledEnabled').checked,
+    wledEventsOnly: document.getElementById('wledModeSelect').value === '1',
+    wledHost: (document.getElementById('wledHostInput').value || '').trim(),
+    wledLeds: Math.max(1, Math.min(300, parseInt(document.getElementById('wledLedsInput').value, 10) || 60)),
+    animSpeed: animSpeed.slice(0, 17),
     otaBetaChannel: document.getElementById('otaChannelSelect').value === '1',
     ssid: targetSsid,
     pass: wifiPass.value,
