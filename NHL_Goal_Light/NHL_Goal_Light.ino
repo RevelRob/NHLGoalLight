@@ -717,7 +717,7 @@ void loop() {
     lastDispTickMs = now;
     GameStatus dGs;
     UpcomingGame dUp;
-    nhl.getStatusCopy(dGs);
+    nhl.getTvDelayedStatus(dGs, config.broadcast_delay_sec);
     nhl.getUpcomingCopy(dUp);
     display.update(now, dGs, dUp, isApMode);
   }
@@ -1361,6 +1361,18 @@ String buildGameStatusJson(const GameStatus &gs) {
     }
   }
   json += "],";
+  GameStatus tvGs;
+  uint16_t tvBufSec = 0;
+  nhl.getTvDelayedStatus(tvGs, config.broadcast_delay_sec, &tvBufSec);
+  json += "\"tvPeriod\":" + String(tvGs.period) + ",";
+  json += "\"tvTimeRemaining\":\"" + jsonEscape(tvGs.timeRemaining) + "\",";
+  json += "\"tvSecondsRemaining\":" + String(tvGs.secondsRemaining) + ",";
+  json += "\"tvRunning\":" + String(tvGs.clockRunning ? "true" : "false") + ",";
+  json += "\"tvInIntermission\":" + String(tvGs.inIntermission ? "true" : "false") + ",";
+  json += "\"tvAwayScore\":" + String(tvGs.awayScore) + ",";
+  json += "\"tvHomeScore\":" + String(tvGs.homeScore) + ",";
+  json += "\"tvPowerPlayActive\":" + String(tvGs.powerPlayActive ? "true" : "false") + ",";
+  json += "\"tvHistorySec\":" + String(tvBufSec) + ",";
   json += "\"recentPlays\":[";
   for (int i = 0; i < gs.recentPlayCount; i++) {
     if (i > 0) json += ",";

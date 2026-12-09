@@ -586,14 +586,15 @@ public:
     if (eff == DISP_LIVE) {
       String sig = String(gs.awayAbbrev) + ":" + String(gs.awayScore) + "-" + String(gs.homeScore) + ":" +
                    String(gs.homeAbbrev) + "|P" + String(gs.period) + "|" + gs.timeRemaining + "|" +
-                   String(gs.inIntermission ? 1 : 0) + "|" + String(gs.powerPlayActive ? 1 : 0) + "|" + activeTeam->abbrev;
+                   String(gs.clockRunning ? 1 : 0) + "|" + String(gs.inIntermission ? 1 : 0) + "|" +
+                   String(gs.powerPlayActive ? 1 : 0) + "|" + activeTeam->abbrev;
       if (!dirty && lastRenderedMode == eff && sig == lastSig) return;
       lastSig = sig;
       if (lastRenderedMode != eff || dirty) {
         fillScreen(bg);
         drawRing(120, 120, 119, 111, cTeam);
       } else {
-        fillRect(38, 54, 164, 118, bg);
+        fillRect(38, 54, 164, 132, bg);
       }
       char matchBuf[24];
       snprintf(matchBuf, sizeof(matchBuf), "%s %d - %d %s",
@@ -603,9 +604,16 @@ public:
       drawTextCentered(58, gs.powerPlayActive ? "POWER PLAY" : "LIVE GAME", 2, gs.powerPlayActive ? cGold : cRed, bg);
       drawTextCentered(96, matchBuf, 2, cWhite, bg);
       char clkBuf[24];
-      if (gs.inIntermission) snprintf(clkBuf, sizeof(clkBuf), "P%d INT", gs.period);
-      else snprintf(clkBuf, sizeof(clkBuf), "P%d %s", gs.period, gs.timeRemaining.c_str());
-      drawTextCentered(136, clkBuf, 3, cCyan, bg);
+      if (gs.inIntermission) {
+        if (gs.secondsRemaining > 0) snprintf(clkBuf, sizeof(clkBuf), "INT %s", gs.timeRemaining.c_str());
+        else snprintf(clkBuf, sizeof(clkBuf), "P%d INT", gs.period);
+        drawTextCentered(138, clkBuf, gs.secondsRemaining > 0 ? 2 : 3, cCyan, bg);
+      } else {
+        snprintf(clkBuf, sizeof(clkBuf), "P%d %s", gs.period, gs.timeRemaining.c_str());
+        drawTextCentered(136, clkBuf, 3, cCyan, bg);
+      }
+      drawTextCentered(174, gs.inIntermission ? "INTERMISSION" : (gs.clockRunning ? "PLAY LIVE" : "CLOCK STOPPED"),
+                       1, (!gs.inIntermission && gs.clockRunning) ? cGreen : cMuted, bg);
       dirty = false;
       lastRenderedMode = eff;
       return;

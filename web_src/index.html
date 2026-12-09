@@ -1423,7 +1423,9 @@ const liveDelayVal = document.getElementById('liveDelayVal');
 let liveClockState = {
   active: false, period: 1, officialSeconds: 0, running: false, inIntermission: false,
   delaySec: 0, feedLagSec: 6, stoppageSeconds: 0, stoppageElapsed: 9999, resumeElapsed: 9999,
-  recentResumes: [], lastSyncTime: Date.now()
+  recentResumes: [], lastSyncTime: Date.now(),
+  espTvValid: false, espTvPeriod: 1, espTvSec: 0, espTvRunning: false, espTvInterm: false,
+  espTvDelay: 0, espTvSyncTime: Date.now()
 };
 let gameMuteState = { active: false, gameId: 0, audio: false, lights: false, display: false };
 let tvClock = { initialized: false, period: 1, secondsRemaining: 0, running: false, inIntermission: false };
@@ -1458,13 +1460,19 @@ function seedArenaHistory(nowMs, officialSec, isRunning, period, inInterm, stopp
     arenaHistory.push({ t: stopTime, sec: sSec, running: false, period, inIntermission: false });
     arenaHistory.push({ t: nowMs, sec: sSec, running: false, period, inIntermission: false });
   } else {
-    const rElapsed = (typeof resumeElapsed === 'number' && resumeElapsed < 9000) ? resumeElapsed : 0;
-    const sSec = (typeof stoppageSec === 'number' && stoppageSec >= 0) ? stoppageSec : (officialSec + rElapsed);
-    const resumeTime = nowMs - (rElapsed * 1000);
-    arenaHistory.push({ t: resumeTime - 120000, sec: Math.min(1200, sSec + 120), running: true, period, inIntermission: false });
-    arenaHistory.push({ t: resumeTime - 60000, sec: sSec, running: false, period, inIntermission: false });
-    arenaHistory.push({ t: resumeTime, sec: sSec, running: true, period, inIntermission: false });
-    arenaHistory.push({ t: nowMs, sec: officialSec, running: true, period, inIntermission: false });
+    const periodMax = (period > 3) ? 300 : 1200;
+    const hasResume = (typeof resumeElapsed === 'number' && resumeElapsed > 0 && resumeElapsed < 9000 &&
+                       typeof stoppageSec === 'number' && stoppageSec > 0);
+    if (hasResume) {
+      const resumeTime = nowMs - (resumeElapsed * 1000);
+      arenaHistory.push({ t: resumeTime - 120000, sec: Math.min(periodMax, stoppageSec + 120), running: true, period, inIntermission: false });
+      arenaHistory.push({ t: resumeTime - 60000, sec: stoppageSec, running: false, period, inIntermission: false });
+      arenaHistory.push({ t: resumeTime, sec: stoppageSec, running: true, period, inIntermission: false });
+      arenaHistory.push({ t: nowMs, sec: officialSec, running: true, period, inIntermission: false });
+    } else {
+      arenaHistory.push({ t: nowMs - 180000, sec: Math.min(periodMax, officialSec + 180), running: true, period, inIntermission: false });
+      arenaHistory.push({ t: nowMs, sec: officialSec, running: true, period, inIntermission: false });
+    }
   }
 }
 
@@ -1496,6 +1504,19 @@ function tickTvClock() {
     tvClock.secondsRemaining = curOfficial;
     tvClock.running = liveClockState.running;
     tvClock.inIntermission = liveClockState.inIntermission;
+    renderClockDisplays();
+    return;
+  }
+
+  if (liveClockState.espTvValid && liveClockState.espTvDelay === D) {
+    const espElapsed = Math.max(0, Math.floor((now - liveClockState.espTvSyncTime) / 1000));
+    tvClock.initialized = true;
+    tvClock.period = liveClockState.espTvPeriod;
+    tvClock.running = liveClockState.espTvRunning;
+    tvClock.inIntermission = liveClockState.espTvInterm;
+    tvClock.secondsRemaining = (liveClockState.espTvRunning || liveClockState.espTvInterm)
+      ? Math.max(0, liveClockState.espTvSec - espElapsed)
+      : liveClockState.espTvSec;
     renderClockDisplays();
     return;
   }
@@ -2874,6 +2895,17 @@ function refreshStatus() {
       liveClockState.recentResumes = Array.isArray(s.game.recentResumes) ? s.game.recentResumes : [];
       liveClockState.stoppageSeconds = (typeof s.game.stoppageSeconds === 'number') ? s.game.stoppageSeconds : newOfficialSec;
       liveClockState.lastSyncTime = Date.now();
+      if (typeof s.game.tvSecondsRemaining === 'number' && s.game.tvTimeRemaining && s.game.tvTimeRemaining !== '--:--') {
+        liveClockState.espTvValid = true;
+        liveClockState.espTvPeriod = s.game.tvPeriod || newPeriod;
+        liveClockState.espTvSec = s.game.tvSecondsRemaining;
+        liveClockState.espTvRunning = !!s.game.tvRunning;
+        liveClockState.espTvInterm = !!s.game.tvInIntermission;
+        liveClockState.espTvDelay = (typeof s.game.broadcastDelay === 'number') ? s.game.broadcastDelay : liveClockState.delaySec;
+        liveClockState.espTvSyncTime = Date.now();
+      } else {
+        liveClockState.espTvValid = false;
+      }
 
       if (!tvClock.initialized && s.game.timeRemaining && s.game.timeRemaining !== '--:--') {
         liveClockState.delaySec = (typeof s.game.broadcastDelay === 'number') ? s.game.broadcastDelay : 0;

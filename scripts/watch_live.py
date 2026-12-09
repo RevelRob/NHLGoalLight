@@ -54,10 +54,21 @@ def fmt_state_line(t: dict) -> str:
     pp_str = " PP" if game.get("powerPlayActive") else ""
     delay = game.get("broadcastDelay", 0)
     age = game.get("apiAge", 0)
+    tv_p = game.get("tvPeriod", period)
+    tv_rem = game.get("tvTimeRemaining")
+    tv_run = "INT" if game.get("tvInIntermission") else ("RUN" if game.get("tvRunning") else "STOP")
+    tv_a = game.get("tvAwayScore", a_sc)
+    tv_h = game.get("tvHomeScore", h_sc)
+    if delay > 0 and tv_rem:
+        clk_str = f"NHL=P{period} {rem}({run_str}{pp_str}) TV=P{tv_p} {tv_rem}({tv_run})"
+        if (tv_a, tv_h) != (a_sc, h_sc):
+            clk_str += f" TVScore={tv_a}-{tv_h}"
+    else:
+        clk_str = f"P{period} {rem} ({run_str}{pp_str})"
     led_mode = sys_info.get("ledMode", "?")
     aud = f"track#{sys_info.get('audioTrack', 0)}" if sys_info.get("audioPlaying") else "idle"
     return (
-        f"[{state}] {away} {a_sc} - {h_sc} {home} P{period} {rem} ({run_str}{pp_str}) | "
+        f"[{state}] {away} {a_sc} - {h_sc} {home} {clk_str} | "
         f"delay={delay}s age={age}s | LED={led_mode} AUDIO={aud} | queue={fmt_pending(pend)}"
     )
 

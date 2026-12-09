@@ -106,6 +106,58 @@ private:
   SemaphoreHandle_t stateMutex;
   TaskHandle_t pollTaskHandle;
 
+  struct TvHistorySample {
+    unsigned long tsMs;
+    uint16_t secondsRemaining;
+    uint8_t period;
+    uint8_t awayScore;
+    uint8_t homeScore;
+    uint8_t flags; // bit0=running, bit1=inIntermission, bit2=powerPlayActive
+  };
+  static constexpr int MAX_TV_HISTORY = 220;
+  TvHistorySample tvHistory[MAX_TV_HISTORY];
+  int tvHistHead;
+  int tvHistCount;
+
+  void recordTvSampleLocked(unsigned long nowMs) {
+    if (currentStatus.state != STATE_LIVE || currentStatus.timeRemaining.length() == 0 || currentStatus.timeRemaining == "--:--") {
+      return;
+    }
+    uint8_t flags = (currentStatus.clockRunning ? 1 : 0) |
+                    (currentStatus.inIntermission ? 2 : 0) |
+                    (currentStatus.powerPlayActive ? 4 : 0);
+    uint16_t secVal = (uint16_t)max(0, currentStatus.secondsRemaining);
+    uint8_t pVal = (uint8_t)max(0, currentStatus.period);
+    uint8_t aSc = (uint8_t)max(0, currentStatus.awayScore);
+    uint8_t hSc = (uint8_t)max(0, currentStatus.homeScore);
+
+    if (tvHistCount > 0) {
+      int prevIdx = (tvHistHead + tvHistCount - 1) % MAX_TV_HISTORY;
+      const TvHistorySample &prev = tvHistory[prevIdx];
+      unsigned long headSpan = (nowMs >= tvHistory[tvHistHead].tsMs) ? (nowMs - tvHistory[tvHistHead].tsMs) : 0;
+      if (tvHistCount <= 4 && headSpan < 12000UL && prev.period == pVal &&
+          (prev.flags & 1) && (flags & 1) &&
+          abs((int)prev.secondsRemaining - (int)secVal) > 6) {
+        tvHistHead = 0;
+        tvHistCount = 0;
+      } else if (prev.secondsRemaining == secVal && prev.period == pVal &&
+                 prev.awayScore == aSc && prev.homeScore == hSc &&
+                 prev.flags == flags && (nowMs - prev.tsMs) < 950UL) {
+        return;
+      }
+    }
+
+    int writeIdx;
+    if (tvHistCount < MAX_TV_HISTORY) {
+      writeIdx = (tvHistHead + tvHistCount) % MAX_TV_HISTORY;
+      tvHistCount++;
+    } else {
+      writeIdx = tvHistHead;
+      tvHistHead = (tvHistHead + 1) % MAX_TV_HISTORY;
+    }
+    tvHistory[writeIdx] = { nowMs, secVal, pVal, aSc, hSc, flags };
+  }
+
   void lock() {
     if (stateMutex) xSemaphoreTake(stateMutex, portMAX_DELAY);
   }
@@ -154,6 +206,8 @@ private:
     lastPollTime = 0;
     finalDetectedMillis = 0;
     winCelebrated = false;
+    tvHistHead = 0;
+    tvHistCount = 0;
     memset(&pendingEvents, 0, sizeof(pendingEvents));
   }
 
@@ -172,7 +226,9 @@ public:
                 forcePollRequested(false),
                 stateGeneration(0),
                 stateMutex(nullptr),
-                pollTaskHandle(nullptr) {
+                pollTaskHandle(nullptr),
+                tvHistHead(0),
+                tvHistCount(0) {
     stateMutex = xSemaphoreCreateMutex();
     resetInternal();
   }
@@ -223,6 +279,98 @@ public:
     unlock();
   }
 
+  void getTvDelayedStatus(GameStatus &out, uint16_t delaySec, uint16_t *outBufferedSec = nullptr) {
+    lock();
+    out = currentStatus;
+    unsigned long now = millis();
+    if (outBufferedSec) {
+      if (tvHistCount >= 2) {
+        const TvHistorySample &o = tvHistory[tvHistHead];
+        const TvHistorySample &n = tvHistory[(tvHistHead + tvHistCount - 1) % MAX_TV_HISTORY];
+        *outBufferedSec = (n.tsMs >= o.tsMs) ? (uint16_t)((n.tsMs - o.tsMs) / 1000UL) : 0;
+      } else {
+        *outBufferedSec = 0;
+      }
+    }
+    if (delaySec == 0 || out.state != STATE_LIVE || tvHistCount == 0) {
+      unlock();
+      return;
+    }
+
+    unsigned long delayMs = (unsigned long)delaySec * 1000UL;
+    const TvHistorySample &oldest = tvHistory[tvHistHead];
+    unsigned long spanSinceOldestMs = (now >= oldest.tsMs) ? (now - oldest.tsMs) : 0;
+
+    if (spanSinceOldestMs < delayMs) {
+      unsigned long dtOldSec = (delayMs - spanSinceOldestMs) / 1000UL;
+      bool oldRun = (oldest.flags & 1) != 0;
+      bool oldInt = (oldest.flags & 2) != 0;
+      bool oldPP  = (oldest.flags & 4) != 0;
+      int periodMax = (oldest.period > 3 && !oldInt) ? 300 : 1200;
+      out.period = oldest.period;
+      out.awayScore = oldest.awayScore;
+      out.homeScore = oldest.homeScore;
+      out.inIntermission = oldInt;
+      out.clockRunning = oldRun && !oldInt;
+      out.powerPlayActive = oldPP;
+      out.secondsRemaining = (oldRun || oldInt)
+        ? min(periodMax, (int)oldest.secondsRemaining + (int)dtOldSec)
+        : (int)oldest.secondsRemaining;
+    } else {
+      unsigned long targetMs = now - delayMs;
+      int matchK = 0;
+      for (int k = tvHistCount - 1; k >= 0; k--) {
+        int idx = (tvHistHead + k) % MAX_TV_HISTORY;
+        if (tvHistory[idx].tsMs <= targetMs) {
+          matchK = k;
+          break;
+        }
+      }
+      int idx = (tvHistHead + matchK) % MAX_TV_HISTORY;
+      const TvHistorySample &snap = tvHistory[idx];
+      bool hasNext = (matchK + 1 < tvHistCount);
+      int nextIdx = hasNext ? ((tvHistHead + matchK + 1) % MAX_TV_HISTORY) : -1;
+
+      bool sRun = (snap.flags & 1) != 0;
+      bool sInt = (snap.flags & 2) != 0;
+      bool sPP  = (snap.flags & 4) != 0;
+      unsigned long dtSec = (targetMs >= snap.tsMs) ? ((targetMs - snap.tsMs) / 1000UL) : 0;
+
+      out.period = snap.period;
+      out.awayScore = snap.awayScore;
+      out.homeScore = snap.homeScore;
+      out.inIntermission = sInt;
+      out.powerPlayActive = sPP;
+      if (sInt) {
+        out.clockRunning = false;
+        out.secondsRemaining = (snap.secondsRemaining > dtSec) ? (int)(snap.secondsRemaining - dtSec) : 0;
+      } else if (!sRun) {
+        out.clockRunning = false;
+        out.secondsRemaining = snap.secondsRemaining;
+      } else {
+        out.clockRunning = true;
+        int rem = (snap.secondsRemaining > dtSec) ? (int)(snap.secondsRemaining - dtSec) : 0;
+        if (hasNext) {
+          const TvHistorySample &nx = tvHistory[nextIdx];
+          if (!(nx.flags & 1) && !(nx.flags & 2) && nx.period == snap.period && rem < (int)nx.secondsRemaining) {
+            rem = nx.secondsRemaining;
+            out.clockRunning = false;
+          }
+        }
+        out.secondsRemaining = max(0, rem);
+      }
+    }
+
+    if (out.inIntermission && out.secondsRemaining == 0) {
+      out.timeRemaining = "Intermission";
+    } else {
+      char buf[16];
+      snprintf(buf, sizeof(buf), "%02d:%02d", out.secondsRemaining / 60, out.secondsRemaining % 60);
+      out.timeRemaining = String(buf);
+    }
+    unlock();
+  }
+
   void getUpcomingCopy(UpcomingGame &out) {
     lock();
     out = upcoming;
@@ -259,8 +407,10 @@ public:
     if (now - lastClockTick > 10000) {
       lastClockTick = now - 1000;
     }
+    bool ticked = false;
     while (now - lastClockTick >= 1000) {
       lastClockTick += 1000;
+      ticked = true;
       if (currentStatus.secondsRemaining > 0) {
         currentStatus.secondsRemaining--;
         int mins = currentStatus.secondsRemaining / 60;
@@ -274,6 +424,9 @@ public:
         }
         break;
       }
+    }
+    if (ticked) {
+      recordTvSampleLocked(millis());
     }
     unlock();
   }
@@ -1020,6 +1173,7 @@ private:
     }
     evaluateSituationCode(sitCode);
     finalizeScoresAndSignals();
+    recordTvSampleLocked(millis());
     unlock();
   }
 
@@ -1089,6 +1243,7 @@ private:
     String sitCode = extractString(headBlock, "\"situationCode\":\"", 0);
     evaluateSituationCode(sitCode);
     finalizeScoresAndSignals();
+    recordTvSampleLocked(millis());
     unlock();
   }
 
