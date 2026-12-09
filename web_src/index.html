@@ -821,7 +821,7 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
       <label class="checkbox-row"><input type="checkbox" id="chkHwLights" class="dirty-field" checked><div class="chk-text"><span class="chk-title">💡 Addressable RGB LEDs (WS2812B)</span><span class="chk-desc">Celebration beacon, parallel strips, spiral tower, and ambient idle lighting.</span></div></label>
       <label class="checkbox-row"><input type="checkbox" id="chkHwSpeaker" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 MAX98357A I2S Audio (Speaker)</span><span class="chk-desc">I2S Class-D amplifier for goal horns, buzzers & fanfares.</span></div></label>
       <label class="checkbox-row"><input type="checkbox" id="chkHwDisplay" class="dirty-field"><div class="chk-text"><span class="chk-title">📺 GC9A01 Circular LCD Display</span><span class="chk-desc">Round 240×240 SPI front scoreboard display (`GPIO 5/6/7/11/12`).</span></div></label>
-      <div class="form-group" data-hw="display" style="margin-top:10px; margin-bottom:0;">
+      <div class="form-group" data-hw="display" style="margin-top:10px;">
         <label for="dispRotSelect">Display Orientation (Rotation)</label>
         <select id="dispRotSelect" class="dirty-field">
           <option value="0">0° (Default)</option>
@@ -830,6 +830,13 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
           <option value="3">270° Clockwise</option>
         </select>
       </div>
+      <label class="checkbox-row" data-hw="display" style="margin:0;">
+        <input type="checkbox" id="chkDispMirror" class="dirty-field">
+        <div class="chk-text">
+          <span class="chk-title">🪞 Mirror Display (Horizontal Flip)</span>
+          <span class="chk-desc">Flip horizontally if text appears backwards on alternate GC9A01 modules.</span>
+        </div>
+      </label>
     </div>
 
     <div class="card">
@@ -932,6 +939,7 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
         <button type="button" class="preset-btn" onclick="runBenchTest('disp_sleep')">Sleep</button>
         <button type="button" class="preset-btn" onclick="runBenchTest('disp_normal')">Normal</button>
         <button type="button" class="preset-btn" style="color:#58a6ff;" onclick="rotateDisplayStep()">↻ Rotate +90°</button>
+        <button type="button" class="preset-btn" style="color:#58a6ff;" onclick="toggleDisplayMirror()">🪞 Mirror</button>
       </div>
       <div id="benchResult" style="font-size:0.76rem; color:var(--text-muted); text-align:center; min-height:16px;"></div>
     </div>
@@ -1115,6 +1123,14 @@ dispRotSelect.addEventListener('change', () => {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ displayRotation: parseInt(dispRotSelect.value, 10) || 0 })
   }).then(() => showToast('↻ Display rotation updated')).catch(console.error);
+});
+
+const chkDispMirror = document.getElementById('chkDispMirror');
+chkDispMirror.addEventListener('change', () => {
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ displayMirror: !!chkDispMirror.checked })
+  }).then(() => showToast(chkDispMirror.checked ? '🪞 Display mirrored' : '🪞 Normal horizontal scan')).catch(console.error);
 });
 
 teamSelect.onchange = () => {
@@ -1961,6 +1977,19 @@ window.rotateDisplayStep = function() {
   }).catch(console.error);
 };
 
+window.toggleDisplayMirror = function() {
+  chkDispMirror.checked = !chkDispMirror.checked;
+  const mir = !!chkDispMirror.checked;
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ displayMirror: mir })
+  }).then(() => {
+    const res = document.getElementById('benchResult');
+    if (res) res.innerHTML = `<span style="color:#58a6ff;">🪞 Mirror ${mir ? 'ON' : 'OFF'}</span>`;
+    showToast(`🪞 Mirror ${mir ? 'ON' : 'OFF'}`);
+  }).catch(console.error);
+};
+
 function renderGameMuteUI() {
   const bA = document.getElementById('btnMuteAudio');
   const bL = document.getElementById('btnMuteLights');
@@ -2663,6 +2692,7 @@ function applyConfigToUI(cfg) {
   if (cfg.hwSpeaker !== undefined) chkHwSpeaker.checked = !!cfg.hwSpeaker;
   if (cfg.hwDisplay !== undefined) chkHwDisplay.checked = !!cfg.hwDisplay;
   if (cfg.displayRotation !== undefined) dispRotSelect.value = String(cfg.displayRotation & 3);
+  if (cfg.displayMirror !== undefined) chkDispMirror.checked = !!cfg.displayMirror;
   if (cfg.displayBrightness !== undefined) {
     dispBrightSlider.value = cfg.displayBrightness;
     dispBrightVal.textContent = Math.round((cfg.displayBrightness / 255) * 100) + '%';
@@ -3026,6 +3056,7 @@ document.getElementById('btnSave').onclick = () => {
     hwSpeaker: chkHwSpeaker.checked,
     hwDisplay: chkHwDisplay.checked,
     displayRotation: parseInt(dispRotSelect.value, 10) || 0,
+    displayMirror: !!chkDispMirror.checked,
     displayBrightness: parseInt(dispBrightSlider.value, 10) || 220,
     ledLayout: geomState.ledLayout,
     ringLeds: geomState.ringLeds,

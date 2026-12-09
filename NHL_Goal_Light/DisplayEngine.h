@@ -149,6 +149,7 @@ private:
   bool sleeping;
   bool forceActiveForTest;
   uint8_t rotation;
+  bool mirror;
   uint8_t brightness;
   const TeamData *activeTeam;
 
@@ -293,9 +294,10 @@ private:
     }
   }
 
-  void setRotationHw(uint8_t r) {
-    static constexpr uint8_t MADCTL_MAP[4] = { 0x48, 0x28, 0x88, 0xE8 };
-    uint8_t m = MADCTL_MAP[r & 0x03];
+  void setRotationHw(uint8_t r, bool mir) {
+    static constexpr uint8_t MADCTL_NORM[4] = { 0x08, 0xA8, 0xC8, 0x68 }; // Unmirrored 7-pin GC9A01
+    static constexpr uint8_t MADCTL_FLIP[4] = { 0x48, 0x28, 0x88, 0xE8 }; // Alternate mirrored glass
+    uint8_t m = mir ? MADCTL_FLIP[r & 0x03] : MADCTL_NORM[r & 0x03];
     writeCmdData(0x36, &m, 1);
   }
 
@@ -342,6 +344,7 @@ public:
                     sleeping(false),
                     forceActiveForTest(false),
                     rotation(0),
+                    mirror(false),
                     brightness(220),
                     activeTeam(&NHL_TEAMS[26]),
                     activeMode(DISP_IDLE),
@@ -358,6 +361,7 @@ public:
   void begin(const SystemConfig &cfg) {
     enabled = cfg.hw_display_enabled;
     rotation = cfg.display_rotation & 0x03;
+    mirror = cfg.display_mirror;
     brightness = (cfg.display_brightness >= 20) ? cfg.display_brightness : 220;
 
 #ifdef PIN_LCD_CS
@@ -392,7 +396,7 @@ public:
     writeCmd(0x29); // DISPON
 
     hwReady = true;
-    setRotationHw(rotation);
+    setRotationHw(rotation, mirror);
     sleeping = false;
 
     if (!enabled) {
@@ -410,10 +414,12 @@ public:
     enabled = cfg.hw_display_enabled;
     brightness = (cfg.display_brightness >= 20) ? cfg.display_brightness : 220;
     uint8_t newRot = cfg.display_rotation & 0x03;
-    if (newRot != rotation) {
+    bool newMir = cfg.display_mirror;
+    if (newRot != rotation || newMir != mirror) {
       rotation = newRot;
+      mirror = newMir;
 #ifdef PIN_LCD_CS
-      if (hwReady) setRotationHw(rotation);
+      if (hwReady) setRotationHw(rotation, mirror);
 #endif
     }
     dirty = true;

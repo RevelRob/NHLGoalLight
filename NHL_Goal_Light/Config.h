@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.32-beta"
+#define FIRMWARE_VERSION     "1.1.0.33-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -116,6 +116,7 @@ struct SystemConfig {
   bool hw_speaker_enabled;   // MAX98357A I2S audio DAC attached
   bool hw_display_enabled;   // GC9A01 circular LCD attached (Phase 3)
   uint8_t display_rotation;  // GC9A01 orientation 0..3 (0/90/180/270 deg)
+  bool display_mirror;       // Flip horizontal scan (alternate GC9A01 glass)
   uint8_t display_brightness;// GC9A01 software color brightness 20..255
 
   // LED Geometry & Orientation (Lights Tab)
@@ -250,6 +251,7 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.hw_speaker_enabled = true;
   cfg.hw_display_enabled = false;
   cfg.display_rotation = 0;
+  cfg.display_mirror = false;
   cfg.display_brightness = 220;
 
   cfg.led_layout = LED_LAYOUT_RING;

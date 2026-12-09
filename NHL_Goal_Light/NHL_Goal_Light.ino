@@ -1410,6 +1410,7 @@ void setupWebServer() {
     json += "\"hwSpeaker\":" + String(config.hw_speaker_enabled ? "true" : "false") + ",";
     json += "\"hwDisplay\":" + String(config.hw_display_enabled ? "true" : "false") + ",";
     json += "\"displayRotation\":" + String(config.display_rotation) + ",";
+    json += "\"displayMirror\":" + String(config.display_mirror ? "true" : "false") + ",";
     json += "\"displayBrightness\":" + String(config.display_brightness) + ",";
     json += "\"numLeds\":" + String(config.num_leds) + ",";
     json += "\"ledLayout\":" + String(config.led_layout) + ",";
@@ -1496,6 +1497,7 @@ void setupWebServer() {
     if (jsonExtractBool(body, "hwSpeaker", bVal)) config.hw_speaker_enabled = bVal;
     if (jsonExtractBool(body, "hwDisplay", bVal)) config.hw_display_enabled = bVal;
     if (jsonExtractInt(body, "displayRotation", iVal)) config.display_rotation = (uint8_t)constrain(iVal, 0, 3);
+    if (jsonExtractBool(body, "displayMirror", bVal)) config.display_mirror = bVal;
     if (jsonExtractInt(body, "displayBrightness", iVal)) config.display_brightness = (uint8_t)constrain(iVal, 20, 255);
 
     if (jsonExtractInt(body, "ledLayout", iVal)) config.led_layout = (uint8_t)constrain(iVal, 0, 4);
@@ -1637,6 +1639,12 @@ void setupWebServer() {
       config.display_rotation = (uint8_t)constrain(iVal, 0, 3);
       display.configure(config);
       prefs.putUChar("disp_rot", config.display_rotation);
+    }
+
+    if (jsonExtractBool(body, "displayMirror", bVal)) {
+      config.display_mirror = bVal;
+      display.configure(config);
+      prefs.putBool("disp_mir", config.display_mirror);
     }
 
     if (jsonExtractInt(body, "volume", iVal)) {
@@ -2217,6 +2225,7 @@ void loadConfiguration() {
   config.hw_speaker_enabled = prefs.getBool("hw_audio", true);
   config.hw_display_enabled = prefs.getBool("hw_disp", false);
   config.display_rotation = prefs.getUChar("disp_rot", 0);
+  config.display_mirror = prefs.getBool("disp_mir", false);
   config.display_brightness = prefs.getUChar("disp_bri", 220);
 
   config.led_layout = prefs.getUChar("led_lay", LED_LAYOUT_RING);
@@ -2300,6 +2309,7 @@ void saveConfiguration() {
   prefs.putBool("hw_audio", config.hw_speaker_enabled);
   prefs.putBool("hw_disp", config.hw_display_enabled);
   prefs.putUChar("disp_rot", config.display_rotation);
+  prefs.putBool("disp_mir", config.display_mirror);
   prefs.putUChar("disp_bri", config.display_brightness);
 
   prefs.putUShort("n_leds", config.num_leds);
