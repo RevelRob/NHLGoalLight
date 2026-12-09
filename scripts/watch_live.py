@@ -51,16 +51,24 @@ def fmt_state_line(t: dict) -> str:
     period = game.get("period", 0)
     rem = game.get("timeRemaining", "--:--")
     run_str = "INT" if game.get("inIntermission") else ("RUN" if game.get("running") else "STOP")
-    pp_str = " PP" if game.get("powerPlayActive") else ""
+    pp_tm = game.get("ppTeam") or ""
+    pp_adv = game.get("ppManAdv") or 0
+    if pp_tm and pp_adv > 0:
+        pp_str = f" {pp_tm}-5v3" if pp_adv >= 2 else f" {pp_tm}-PP"
+    else:
+        pp_str = " PP" if game.get("powerPlayActive") else ""
     delay = game.get("broadcastDelay", 0)
     age = game.get("apiAge", 0)
     tv_p = game.get("tvPeriod", period)
     tv_rem = game.get("tvTimeRemaining")
     tv_run = "INT" if game.get("tvInIntermission") else ("RUN" if game.get("tvRunning") else "STOP")
+    tv_pp_tm = game.get("tvPpTeam") or ""
+    tv_pp_adv = game.get("tvPpManAdv") or 0
+    tv_pp_str = (f" {tv_pp_tm}-5v3" if tv_pp_adv >= 2 else f" {tv_pp_tm}-PP") if (tv_pp_tm and tv_pp_adv > 0) else ""
     tv_a = game.get("tvAwayScore", a_sc)
     tv_h = game.get("tvHomeScore", h_sc)
     if delay > 0 and tv_rem:
-        clk_str = f"NHL=P{period} {rem}({run_str}{pp_str}) TV=P{tv_p} {tv_rem}({tv_run})"
+        clk_str = f"NHL=P{period} {rem}({run_str}{pp_str}) TV=P{tv_p} {tv_rem}({tv_run}{tv_pp_str})"
         if (tv_a, tv_h) != (a_sc, h_sc):
             clk_str += f" TVScore={tv_a}-{tv_h}"
     else:

@@ -2846,7 +2846,17 @@ function refreshStatus() {
 
     const isLive = (s.game && s.game.state === 'LIVE');
     document.getElementById('liveModePill').style.display = isLive ? 'inline-block' : 'none';
-    if (ppBadge) ppBadge.style.display = (isLive && s.game.powerPlayActive) ? 'inline-block' : 'none';
+    if (ppBadge) {
+      const useTvPp = (s.game && typeof s.game.broadcastDelay === 'number' && s.game.broadcastDelay > 0 && s.game.tvPpTeam !== undefined);
+      const ppTm = useTvPp ? s.game.tvPpTeam : (s.game ? s.game.ppTeam : '');
+      const ppAdv = useTvPp ? (s.game.tvPpManAdv || 0) : (s.game ? (s.game.ppManAdv || 0) : 0);
+      if (isLive && ppTm && ppAdv > 0) {
+        ppBadge.style.display = 'inline-block';
+        ppBadge.textContent = (ppAdv >= 2) ? `⚡ ${ppTm} 2-MAN ADV` : `⚡ ${ppTm} POWER PLAY`;
+      } else {
+        ppBadge.style.display = 'none';
+      }
+    }
 
     if (isLive) {
       badge.className = 'badge live';

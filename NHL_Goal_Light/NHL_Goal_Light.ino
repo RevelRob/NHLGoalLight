@@ -1330,6 +1330,9 @@ String buildGameStatusJson(const GameStatus &gs) {
   json += "\"running\":" + String(gs.clockRunning ? "true" : "false") + ",";
   json += "\"inIntermission\":" + String(gs.inIntermission ? "true" : "false") + ",";
   json += "\"powerPlayActive\":" + String(gs.powerPlayActive ? "true" : "false") + ",";
+  String ppTeamOff = (gs.ppSide == 1) ? gs.awayAbbrev : ((gs.ppSide == 2) ? gs.homeAbbrev : String(""));
+  json += "\"ppTeam\":\"" + jsonEscape(ppTeamOff) + "\",";
+  json += "\"ppManAdv\":" + String(gs.ppManAdv) + ",";
   json += "\"situationCode\":\"" + jsonEscape(gs.situationCode) + "\",";
   json += "\"lastPlay\":\"" + jsonEscape(gs.lastPlay) + "\",";
   json += "\"broadcastDelay\":" + String(config.broadcast_delay_sec) + ",";
@@ -1372,6 +1375,9 @@ String buildGameStatusJson(const GameStatus &gs) {
   json += "\"tvAwayScore\":" + String(tvGs.awayScore) + ",";
   json += "\"tvHomeScore\":" + String(tvGs.homeScore) + ",";
   json += "\"tvPowerPlayActive\":" + String(tvGs.powerPlayActive ? "true" : "false") + ",";
+  String ppTeamTv = (tvGs.ppSide == 1) ? tvGs.awayAbbrev : ((tvGs.ppSide == 2) ? tvGs.homeAbbrev : String(""));
+  json += "\"tvPpTeam\":\"" + jsonEscape(ppTeamTv) + "\",";
+  json += "\"tvPpManAdv\":" + String(tvGs.ppManAdv) + ",";
   json += "\"tvHistorySec\":" + String(tvBufSec) + ",";
   json += "\"recentPlays\":[";
   for (int i = 0; i < gs.recentPlayCount; i++) {

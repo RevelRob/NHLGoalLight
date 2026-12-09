@@ -37,6 +37,8 @@ struct GameStatus {
   bool clockRunning;
   bool inIntermission;
   bool powerPlayActive;
+  uint8_t ppSide;   // 0=none, 1=away power play, 2=home power play
+  uint8_t ppManAdv; // 0=none, 1=1-man PP, 2=2-man adv (e.g. 5v3)
   String situationCode;
   String lastPlay;
   unsigned long lastPlayMillis;
@@ -112,7 +114,7 @@ private:
     uint8_t period;
     uint8_t awayScore;
     uint8_t homeScore;
-    uint8_t flags; // bit0=running, bit1=inIntermission, bit2=powerPlayActive
+    uint8_t flags; // bit0=running, bit1=inIntermission, bits2..3=ppSide(0..2), bit4=ppTwoMan
   };
   static constexpr int MAX_TV_HISTORY = 220;
   TvHistorySample tvHistory[MAX_TV_HISTORY];
@@ -125,7 +127,8 @@ private:
     }
     uint8_t flags = (currentStatus.clockRunning ? 1 : 0) |
                     (currentStatus.inIntermission ? 2 : 0) |
-                    (currentStatus.powerPlayActive ? 4 : 0);
+                    ((currentStatus.ppSide & 0x03) << 2) |
+                    ((currentStatus.ppManAdv >= 2) ? 0x10 : 0);
     uint16_t secVal = (uint16_t)max(0, currentStatus.secondsRemaining);
     uint8_t pVal = (uint8_t)max(0, currentStatus.period);
     uint8_t aSc = (uint8_t)max(0, currentStatus.awayScore);
@@ -229,6 +232,8 @@ private:
     currentStatus.clockRunning = false;
     currentStatus.inIntermission = false;
     currentStatus.powerPlayActive = false;
+    currentStatus.ppSide = 0;
+    currentStatus.ppManAdv = 0;
     currentStatus.situationCode = "";
     currentStatus.lastPlay = "";
     currentStatus.lastPlayMillis = 0;
@@ -351,14 +356,18 @@ public:
       unsigned long dtOldSec = (delayMs - spanSinceOldestMs) / 1000UL;
       bool oldRun = (oldest.flags & 1) != 0;
       bool oldInt = (oldest.flags & 2) != 0;
-      bool oldPP  = (oldest.flags & 4) != 0;
+      uint8_t oldPpSide = (oldest.flags >> 2) & 0x03;
+      uint8_t oldPpAdv = (oldPpSide > 0) ? ((oldest.flags & 0x10) ? 2 : 1) : 0;
+      bool favIsHome = (oldest.homeScore || oldest.awayScore) ? (out.homeAbbrev == teamAbbrev) : (out.homeAbbrev == teamAbbrev);
       int periodMax = (oldest.period > 3 && !oldInt) ? 300 : 1200;
       out.period = oldest.period;
       out.awayScore = oldest.awayScore;
       out.homeScore = oldest.homeScore;
       out.inIntermission = oldInt;
       out.clockRunning = oldRun && !oldInt;
-      out.powerPlayActive = oldPP;
+      out.ppSide = oldPpSide;
+      out.ppManAdv = oldPpAdv;
+      out.powerPlayActive = (oldPpSide == (favIsHome ? 2 : 1));
       out.secondsRemaining = (oldRun || oldInt)
         ? min(periodMax, (int)oldest.secondsRemaining + (int)dtOldSec)
         : (int)oldest.secondsRemaining;
@@ -379,14 +388,18 @@ public:
 
       bool sRun = (snap.flags & 1) != 0;
       bool sInt = (snap.flags & 2) != 0;
-      bool sPP  = (snap.flags & 4) != 0;
+      uint8_t sPpSide = (snap.flags >> 2) & 0x03;
+      uint8_t sPpAdv = (sPpSide > 0) ? ((snap.flags & 0x10) ? 2 : 1) : 0;
+      bool favIsHome = (out.homeAbbrev == teamAbbrev);
       unsigned long dtSec = (targetMs >= snap.tsMs) ? ((targetMs - snap.tsMs) / 1000UL) : 0;
 
       out.period = snap.period;
       out.awayScore = snap.awayScore;
       out.homeScore = snap.homeScore;
       out.inIntermission = sInt;
-      out.powerPlayActive = sPP;
+      out.ppSide = sPpSide;
+      out.ppManAdv = sPpAdv;
+      out.powerPlayActive = (sPpSide == (favIsHome ? 2 : 1));
       if (sInt) {
         out.clockRunning = false;
         out.secondsRemaining = (snap.secondsRemaining > dtSec) ? (int)(snap.secondsRemaining - dtSec) : 0;
@@ -860,20 +873,48 @@ private:
     }
     currentStatus.situationCode = sitCode;
 
+    int awayG = sitCode[0] - '0';
     int awaySkaters = sitCode[1] - '0';
     int homeSkaters = sitCode[2] - '0';
-    bool isHome = (currentStatus.homeAbbrev == teamAbbrev);
-    int watchedSkaters = isHome ? homeSkaters : awaySkaters;
-    int oppSkaters = isHome ? awaySkaters : homeSkaters;
+    int homeG = sitCode[3] - '0';
 
-    bool nowPP = (currentStatus.state == STATE_LIVE && !currentStatus.inIntermission && watchedSkaters > oppSkaters);
-    if (nowPP && !currentStatus.powerPlayActive && !initialSnapshot) {
-      pendingEvents.powerPlay = true;
-      eventLog.log("[POWER PLAY] %s man advantage (%s)", teamAbbrev.c_str(), sitCode.c_str());
-    } else if (!nowPP && currentStatus.powerPlayActive) {
-      eventLog.log("[POWER PLAY] Ended (%s)", sitCode.c_str());
+    uint8_t newPpSide = 0;
+    uint8_t newPpManAdv = 0;
+    if (currentStatus.state == STATE_LIVE && !currentStatus.inIntermission) {
+      if (awaySkaters > homeSkaters && homeSkaters < 5) {
+        int effAdv = (awayG == 0 ? (awaySkaters - 1) : awaySkaters) - homeSkaters;
+        if (effAdv >= 1) {
+          newPpSide = 1;
+          newPpManAdv = (effAdv >= 2) ? 2 : 1;
+        }
+      } else if (homeSkaters > awaySkaters && awaySkaters < 5) {
+        int effAdv = (homeG == 0 ? (homeSkaters - 1) : homeSkaters) - awaySkaters;
+        if (effAdv >= 1) {
+          newPpSide = 2;
+          newPpManAdv = (effAdv >= 2) ? 2 : 1;
+        }
+      }
     }
-    currentStatus.powerPlayActive = nowPP;
+
+    bool isHome = (currentStatus.homeAbbrev == teamAbbrev);
+    bool favNowPP = (newPpSide == (isHome ? 2 : 1));
+    if (favNowPP && !currentStatus.powerPlayActive && !initialSnapshot) {
+      pendingEvents.powerPlay = true;
+    }
+    if (newPpSide != currentStatus.ppSide || newPpManAdv != currentStatus.ppManAdv) {
+      if (newPpSide > 0) {
+        const String &ppTm = (newPpSide == 1) ? currentStatus.awayAbbrev : currentStatus.homeAbbrev;
+        eventLog.log("[POWER PLAY] %s %s (%s)",
+                     ppTm.length() ? ppTm.c_str() : teamAbbrev.c_str(),
+                     (newPpManAdv >= 2) ? "2-man adv" : "power play",
+                     sitCode.c_str());
+      } else if (currentStatus.ppSide > 0) {
+        eventLog.log("[POWER PLAY] Ended (%s)", sitCode.c_str());
+      }
+    }
+    currentStatus.ppSide = newPpSide;
+    currentStatus.ppManAdv = newPpManAdv;
+    currentStatus.powerPlayActive = favNowPP;
   }
 
   // Shared parser for headBlock (gameState, teams/scores, periodDescriptor, clock)

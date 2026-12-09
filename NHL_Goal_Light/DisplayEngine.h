@@ -587,7 +587,7 @@ public:
       String sig = String(gs.awayAbbrev) + ":" + String(gs.awayScore) + "-" + String(gs.homeScore) + ":" +
                    String(gs.homeAbbrev) + "|P" + String(gs.period) + "|" + gs.timeRemaining + "|" +
                    String(gs.clockRunning ? 1 : 0) + "|" + String(gs.inIntermission ? 1 : 0) + "|" +
-                   String(gs.powerPlayActive ? 1 : 0) + "|" + activeTeam->abbrev;
+                   String(gs.ppSide) + ":" + String(gs.ppManAdv) + "|" + activeTeam->abbrev;
       if (!dirty && lastRenderedMode == eff && sig == lastSig) return;
       lastSig = sig;
       if (lastRenderedMode != eff || dirty) {
@@ -601,7 +601,21 @@ public:
                gs.awayAbbrev.length() ? gs.awayAbbrev.c_str() : "AWY",
                gs.awayScore, gs.homeScore,
                gs.homeAbbrev.length() ? gs.homeAbbrev.c_str() : "HME");
-      drawTextCentered(58, gs.powerPlayActive ? "POWER PLAY" : "LIVE GAME", 2, gs.powerPlayActive ? cGold : cRed, bg);
+      if (gs.ppSide == 1 || gs.ppSide == 2) {
+        const char *ppTm = (gs.ppSide == 1)
+          ? (gs.awayAbbrev.length() ? gs.awayAbbrev.c_str() : "AWY")
+          : (gs.homeAbbrev.length() ? gs.homeAbbrev.c_str() : "HME");
+        char hdrBuf[24];
+        if (gs.ppManAdv >= 2) {
+          snprintf(hdrBuf, sizeof(hdrBuf), "%s 2-MAN PP", ppTm);
+          drawTextCentered(58, hdrBuf, 2, rgb565(255, 145, 20), bg);
+        } else {
+          snprintf(hdrBuf, sizeof(hdrBuf), "%s POWERPLAY", ppTm);
+          drawTextCentered(58, hdrBuf, 2, cGold, bg);
+        }
+      } else {
+        drawTextCentered(58, "LIVE GAME", 2, cRed, bg);
+      }
       drawTextCentered(96, matchBuf, 2, cWhite, bg);
       char clkBuf[24];
       if (gs.inIntermission) {
