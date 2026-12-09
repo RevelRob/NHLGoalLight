@@ -129,6 +129,44 @@
       margin-top: 18px;
     }
     .callout strong { color: #f0f6fc; }
+    .channel-picker {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 18px 0 8px;
+    }
+    .channel-btn {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 10px;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      transition: all 0.2s ease;
+    }
+    .channel-btn:hover { background: rgba(255,255,255,0.06); }
+    .channel-btn.active {
+      border-color: var(--success);
+      background: rgba(46, 160, 67, 0.14);
+      box-shadow: 0 0 0 1px rgba(46, 160, 67, 0.35);
+    }
+    .channel-btn.beta.active {
+      border-color: var(--accent);
+      background: rgba(230, 57, 70, 0.14);
+      box-shadow: 0 0 0 1px rgba(230, 57, 70, 0.35);
+    }
+    .channel-title { font-size: 0.9rem; font-weight: 700; }
+    .channel-ver { font-size: 0.76rem; color: var(--muted); font-weight: 600; }
+    .channel-note { font-size: 0.78rem; color: var(--muted); margin-bottom: 14px; min-height: 18px; }
+    .badge.stable {
+      background: rgba(46, 160, 67, 0.16);
+      color: #7ee787;
+      border-color: rgba(46, 160, 67, 0.38);
+    }
     .footer-note {
       font-size: 0.78rem;
       color: var(--muted);
@@ -150,13 +188,25 @@
       <ol>
         <li>Connect your <strong>ESP32-S3 Super Mini</strong> (or compatible ESP32-S3) via USB-C.</li>
         <li>Ensure you are in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.</li>
-        <li>Click <strong>Install Firmware</strong> below and choose your USB serial port.</li>
-        <li>Once flashed, click <strong>Next</strong> to connect to your home Wi-Fi over USB, then tap <strong>Visit Device</strong>!</li>
+        <li>Select <strong>Stable</strong> or <strong>Beta</strong> below, click <strong>Install Firmware</strong>, and choose your USB serial port.</li>
+        <li id="step4Text">Once flashed, connect your phone to the <strong>NHL-Goal-Light-Setup</strong> Wi-Fi hotspot to enter your home Wi-Fi credentials.</li>
       </ol>
     </div>
 
+    <div class="channel-picker" role="group" aria-label="Firmware Release Channel">
+      <button type="button" class="channel-btn active" id="btnChStable" onclick="selectChannel('stable')">
+        <span class="channel-title">🛡️ Stable Release</span>
+        <span class="channel-ver" id="verStable">v1.1.0.6</span>
+      </button>
+      <button type="button" class="channel-btn beta" id="btnChBeta" onclick="selectChannel('beta')">
+        <span class="channel-title">🧪 Beta / Pre-release</span>
+        <span class="channel-ver" id="verBeta">Loading...</span>
+      </button>
+    </div>
+    <div class="channel-note" id="channelNote">Recommended verified release for everyday use.</div>
+
     <div class="button-container">
-      <esp-web-install-button manifest="../manifest.json">
+      <esp-web-install-button id="installBtn" manifest="../manifest-stable.json">
         <button slot="activate" class="flash-btn">
           🚀 Install Firmware
         </button>
@@ -180,15 +230,68 @@
     </div>
   </div>
   <script>
-    fetch('../manifest.json?t=' + Date.now())
-      .then(r => r.ok ? r.json() : null)
-      .then(m => {
-        if (m && m.version) {
-          const b = document.getElementById('fwVersionBadge');
-          if (b) b.textContent = 'ESP32-S3 FIRMWARE (v' + m.version + ')';
-        }
-      })
-      .catch(() => {});
+    const CHANNELS = {
+      stable: { manifest: '../manifest-stable.json', version: '1.1.0.6' },
+      beta:   { manifest: '../manifest-beta.json',   version: '' }
+    };
+    let currentChannel = (new URLSearchParams(window.location.search).get('channel') === 'beta') ? 'beta' : 'stable';
+
+    function renderChannelUI() {
+      const ch = CHANNELS[currentChannel];
+      const badge = document.getElementById('fwVersionBadge');
+      const btnStable = document.getElementById('btnChStable');
+      const btnBeta = document.getElementById('btnChBeta');
+      const note = document.getElementById('channelNote');
+      const step4 = document.getElementById('step4Text');
+      const installBtn = document.getElementById('installBtn');
+
+      if (btnStable) btnStable.classList.toggle('active', currentChannel === 'stable');
+      if (btnBeta) btnBeta.classList.toggle('active', currentChannel === 'beta');
+      if (installBtn) {
+        installBtn.setAttribute('manifest', ch.manifest);
+        installBtn.manifest = ch.manifest;
+      }
+      if (badge) {
+        badge.classList.toggle('stable', currentChannel === 'stable');
+        const vTxt = ch.version ? ' (v' + ch.version + ')' : '';
+        badge.textContent = (currentChannel === 'stable' ? 'ESP32-S3 STABLE' : 'ESP32-S3 BETA') + vTxt;
+      }
+      if (note) {
+        note.textContent = currentChannel === 'stable'
+          ? 'Recommended verified release for everyday use.'
+          : 'Latest preview features including USB Wi-Fi setup right inside the flasher.';
+      }
+      if (step4) {
+        step4.innerHTML = currentChannel === 'beta'
+          ? 'Once flashed, click <strong>Next</strong> to connect to your home Wi-Fi over USB, then tap <strong>Visit Device</strong>!'
+          : 'Once flashed, connect your phone to the <strong>NHL-Goal-Light-Setup</strong> Wi-Fi hotspot to enter your home Wi-Fi credentials.';
+      }
+    }
+
+    window.selectChannel = function(ch) {
+      if (ch !== 'stable' && ch !== 'beta') return;
+      currentChannel = ch;
+      renderChannelUI();
+    };
+
+    renderChannelUI();
+    const ts = Date.now();
+    Promise.all([
+      fetch('../manifest-stable.json?t=' + ts).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch('../manifest-beta.json?t=' + ts).then(r => r.ok ? r.json() : null).catch(() => null)
+    ]).then(([st, bt]) => {
+      if (st && st.version) {
+        CHANNELS.stable.version = st.version;
+        const el = document.getElementById('verStable');
+        if (el) el.textContent = 'v' + st.version;
+      }
+      if (bt && bt.version) {
+        CHANNELS.beta.version = bt.version;
+        const el = document.getElementById('verBeta');
+        if (el) el.textContent = 'v' + bt.version;
+      }
+      renderChannelUI();
+    });
   </script>
 </body>
 </html>

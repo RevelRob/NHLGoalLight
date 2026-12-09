@@ -9,7 +9,9 @@
 *.elf
 *.map
 !docs/builds/*.bin
+!docs/builds/**/*.bin
 !web_flasher/builds/*.bin
+!web_flasher/builds/**/*.bin
 NHL_Goal_Light/build/
 
 
