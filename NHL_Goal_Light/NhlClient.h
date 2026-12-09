@@ -158,6 +158,52 @@ private:
     tvHistory[writeIdx] = { nowMs, secVal, pVal, aSc, hSc, flags };
   }
 
+  void retroClampStoppageLocked(int stopSec, int period, unsigned long nowMs) {
+    if (stopSec < 0 || tvHistCount == 0) return;
+    for (int k = tvHistCount - 1; k >= 0; k--) {
+      TvHistorySample &s = tvHistory[(tvHistHead + k) % MAX_TV_HISTORY];
+      if (nowMs >= s.tsMs && (nowMs - s.tsMs) > 25000UL) break;
+      if (s.period != (uint8_t)period || (s.flags & 2)) break;
+      if ((int)s.secondsRemaining > stopSec) break;
+      s.secondsRemaining = (uint16_t)stopSec;
+      s.flags &= (uint8_t)~1; // stopped
+    }
+  }
+
+  void retroBackfillResumeLocked(int stopSec, int curSec, int period, unsigned long resumeMs, unsigned long nowMs) {
+    if (tvHistCount == 0 || stopSec <= curSec || (stopSec - curSec) > 30) return;
+    int firstK = -1;
+    for (int k = 0; k < tvHistCount; k++) {
+      const TvHistorySample &s = tvHistory[(tvHistHead + k) % MAX_TV_HISTORY];
+      if (s.tsMs >= resumeMs && s.period == (uint8_t)period && !(s.flags & 2) && !(s.flags & 1)) {
+        firstK = k;
+        break;
+      }
+    }
+    if (firstK < 0) return;
+    int firstIdx = (tvHistHead + firstK) % MAX_TV_HISTORY;
+    if (firstK == 0 || tvHistory[(tvHistHead + firstK - 1) % MAX_TV_HISTORY].tsMs < resumeMs) {
+      tvHistory[firstIdx].tsMs = resumeMs;
+    }
+    for (int k = firstK; k < tvHistCount; k++) {
+      TvHistorySample &s = tvHistory[(tvHistHead + k) % MAX_TV_HISTORY];
+      if (s.period != (uint8_t)period || (s.flags & 2)) break;
+      int elap = (s.tsMs >= resumeMs) ? (int)((s.tsMs - resumeMs) / 1000UL) : 0;
+      s.secondsRemaining = (uint16_t)max(curSec, stopSec - elap);
+      s.flags |= 1; // running
+    }
+  }
+
+  void retroBackfillScoreLocked(int awaySc, int homeSc, int period, unsigned long sinceMs, unsigned long nowMs) {
+    if (tvHistCount == 0 || sinceMs == 0 || nowMs < sinceMs || (nowMs - sinceMs) > 30000UL) return;
+    for (int k = tvHistCount - 1; k >= 0; k--) {
+      TvHistorySample &s = tvHistory[(tvHistHead + k) % MAX_TV_HISTORY];
+      if (s.tsMs < sinceMs || s.period != (uint8_t)period) break;
+      s.awayScore = (uint8_t)max(0, awaySc);
+      s.homeScore = (uint8_t)max(0, homeSc);
+    }
+  }
+
   void lock() {
     if (stateMutex) xSemaphoreTake(stateMutex, portMAX_DELAY);
   }
@@ -864,6 +910,7 @@ private:
 
     String clockBlock = extractObject(headBlock, "\"clock\":", 0);
     if (clockBlock.length() > 0) {
+      int prevSecBeforeUpdate = currentStatus.secondsRemaining;
       int sec = extractInt(clockBlock, "\"secondsRemaining\":", 0);
       bool running = (clockBlock.indexOf("\"running\":true") >= 0);
       bool interm = (clockBlock.indexOf("\"inIntermission\":true") >= 0);
@@ -902,20 +949,34 @@ private:
       }
 
       if (currentStatus.clockRunning && !running) {
-        currentStatus.lastStoppageMillis = millis();
+        unsigned long nowMs = millis();
+        unsigned long overshootMs = (!interm && sec >= 0 && sec > prevSecBeforeUpdate && (sec - prevSecBeforeUpdate) <= 25)
+          ? ((unsigned long)(sec - prevSecBeforeUpdate) * 1000UL) : 0;
+        currentStatus.lastStoppageMillis = (nowMs > overshootMs) ? (nowMs - overshootMs) : nowMs;
         currentStatus.lastResumeMillis = 0;
         currentStatus.stoppageSecondsRemaining = currentStatus.secondsRemaining;
+        if (!interm && sec >= 0) {
+          retroClampStoppageLocked(currentStatus.secondsRemaining, currentStatus.period, nowMs);
+        }
         eventLog.log("[WHISTLE] P%d stopped at %02d:%02d", currentStatus.period, currentStatus.secondsRemaining / 60, currentStatus.secondsRemaining % 60);
+      } else if (!currentStatus.clockRunning && !running) {
+        if (!interm && sec >= 0) {
+          retroClampStoppageLocked(currentStatus.secondsRemaining, currentStatus.period, millis());
+        }
       } else if (!currentStatus.clockRunning && running) {
-        unsigned long stopDuration = (currentStatus.lastStoppageMillis > 0) ? ((millis() - currentStatus.lastStoppageMillis) / 1000UL) : 0;
+        unsigned long nowMs = millis();
+        unsigned long stopDuration = (currentStatus.lastStoppageMillis > 0) ? ((nowMs - currentStatus.lastStoppageMillis) / 1000UL) : 0;
         unsigned long elapsedPlayMs = 0;
         if (currentStatus.stoppageSecondsRemaining > sec && currentStatus.stoppageSecondsRemaining <= 1200) {
           elapsedPlayMs = (unsigned long)(currentStatus.stoppageSecondsRemaining - sec) * 1000UL;
         }
-        currentStatus.lastResumeMillis = (millis() > elapsedPlayMs) ? (millis() - elapsedPlayMs) : millis();
+        currentStatus.lastResumeMillis = (nowMs > elapsedPlayMs) ? (nowMs - elapsedPlayMs) : nowMs;
         recordResumeTimestamp(currentStatus.lastResumeMillis);
+        if (elapsedPlayMs > 0 && elapsedPlayMs <= 30000UL) {
+          retroBackfillResumeLocked(currentStatus.stoppageSecondsRemaining, sec, currentStatus.period, currentStatus.lastResumeMillis, nowMs);
+        }
         currentStatus.lastStoppageMillis = 0;
-        lastClockTick = millis();
+        lastClockTick = nowMs;
         eventLog.log("[PUCK DROP] P%d resumed at %02d:%02d (stoppage was %lus)", currentStatus.period, currentStatus.secondsRemaining / 60, currentStatus.secondsRemaining % 60, stopDuration);
       }
 
@@ -982,6 +1043,8 @@ private:
       currentStatus.lastGoalCacheAge = currentStatus.apiCacheAge;
       currentStatus.lastGoalWasTeam = true;
       pendingEvents.teamGoal = true;
+      retroBackfillScoreLocked(currentStatus.awayScore, currentStatus.homeScore, currentStatus.period,
+                               currentStatus.lastStoppageMillis, millis());
     } else if (opponentScore > lastOpponentScore) {
       eventLog.log("[NHL] OPP GOAL (%d->%d) P%d %s age %ds",
                    lastOpponentScore, opponentScore,
@@ -991,18 +1054,24 @@ private:
       currentStatus.lastGoalCacheAge = currentStatus.apiCacheAge;
       currentStatus.lastGoalWasTeam = false;
       pendingEvents.opponentGoal = true;
+      retroBackfillScoreLocked(currentStatus.awayScore, currentStatus.homeScore, currentStatus.period,
+                               currentStatus.lastStoppageMillis, millis());
     }
     if (watchedScore < lastWatchedScore) {
       eventLog.log("[NHL] TEAM GOAL OVERTURNED (%d->%d) P%d %s",
                    lastWatchedScore, watchedScore,
                    currentStatus.period, currentStatus.timeRemaining.c_str());
       pendingEvents.teamGoalCancelled = true;
+      retroBackfillScoreLocked(currentStatus.awayScore, currentStatus.homeScore, currentStatus.period,
+                               currentStatus.lastStoppageMillis, millis());
     }
     if (opponentScore < lastOpponentScore) {
       eventLog.log("[NHL] OPP GOAL OVERTURNED (%d->%d) P%d %s",
                    lastOpponentScore, opponentScore,
                    currentStatus.period, currentStatus.timeRemaining.c_str());
       pendingEvents.opponentGoalCancelled = true;
+      retroBackfillScoreLocked(currentStatus.awayScore, currentStatus.homeScore, currentStatus.period,
+                               currentStatus.lastStoppageMillis, millis());
     }
 
     checkVictory(watchedScore, opponentScore);
