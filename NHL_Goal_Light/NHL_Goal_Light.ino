@@ -7,6 +7,7 @@
 #include <Update.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <esp_system.h>
 
 #include "Config.h"
 #include "Teams.h"
@@ -46,6 +47,18 @@ void ensureFlashMetrics() {
 const char* getPartitionSchemeName() {
   ensureFlashMetrics();
   return (cachedOtaSlotBytes >= 1800000UL) ? "min_spiffs" : "default";
+}
+const char* resetReasonName(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON:  return "POWERON";
+    case ESP_RST_SW:       return "SW";
+    case ESP_RST_PANIC:    return "PANIC";
+    case ESP_RST_INT_WDT:  return "INT_WDT";
+    case ESP_RST_TASK_WDT: return "TASK_WDT";
+    case ESP_RST_WDT:      return "WDT";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    default:               return "OTHER";
+  }
 }
 
 const byte DNS_PORT = 53;
@@ -593,9 +606,10 @@ void setup() {
   // Start non-blocking Core 0 NHL polling & periodic GitHub OTA check tasks
   nhl.setPaused(isApMode);
   nhl.startBackgroundTask();
-  xTaskCreatePinnedToCore(otaCheckWorkerTask, "otaCheckTask", 6144, NULL, 1, NULL, 0);
+  xTaskCreatePinnedToCore(otaCheckWorkerTask, "otaCheckTask", 12288, NULL, 1, NULL, 0);
 
   ensureFlashMetrics();
+  const char *rstName = resetReasonName(esp_reset_reason());
   Serial.printf("[Flash] Sketch %lu KB / OTA slot %lu KB (%s)\n",
                 (unsigned long)(cachedSketchBytes / 1024UL),
                 (unsigned long)(cachedOtaSlotBytes / 1024UL),
@@ -605,8 +619,8 @@ void setup() {
                (unsigned int)(cachedOtaSlotBytes / 1024UL),
                getPartitionSchemeName());
 
-  eventLog.log("[BOOT] Ready v%s | Team %s | Delay %us",
-               FIRMWARE_VERSION, config.primary_team, config.broadcast_delay_sec);
+  eventLog.log("[BOOT] Ready v%s | Reset %s | Team %s | Delay %us",
+               FIRMWARE_VERSION, rstName, config.primary_team, config.broadcast_delay_sec);
 }
 
 bool improvIsConnected(String &outUrl) {
@@ -2221,7 +2235,7 @@ void setupWebServer() {
 
     server.send(200, "application/json", "{\"success\":true,\"message\":\"Cloud OTA started\"}");
 
-    xTaskCreatePinnedToCore(cloudOtaTask, "CloudOtaTask", 8192, NULL, 1, NULL, 1);
+    xTaskCreatePinnedToCore(cloudOtaTask, "CloudOtaTask", 12288, NULL, 1, NULL, 1);
   });
 
   // REST API: Real-Time OTA Progress Status

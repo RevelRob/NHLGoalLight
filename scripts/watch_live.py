@@ -102,8 +102,14 @@ def main() -> int:
                 print(f"         LOG [+{up_s//3600:02d}:{(up_s//60)%60:02d}:{up_s%60:02d} #{seq}] {text}", flush=True)
 
             last_seq = t.get("lastSeq")
-            if isinstance(last_seq, int) and last_seq > since_seq:
-                since_seq = last_seq
+            if isinstance(last_seq, int):
+                if last_seq < since_seq:
+                    now_str = datetime.datetime.now().strftime("%H:%M:%S")
+                    print(f"{now_str} WARN  device rebooted (log seq reset {since_seq} -> {last_seq})", flush=True)
+                    since_seq = 0
+                    continue
+                elif last_seq > since_seq:
+                    since_seq = last_seq
 
             if args.once:
                 return 0

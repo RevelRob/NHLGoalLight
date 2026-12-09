@@ -182,7 +182,7 @@ public:
     xTaskCreatePinnedToCore(
       pollWorkerTask,
       "nhlPollTask",
-      8192,
+      16384,
       this,
       1,
       &pollTaskHandle,
@@ -888,18 +888,25 @@ private:
     headBlock.reserve(3072);
 
     const size_t ROLLING_CAP = 4096;
-    char rollingBuf[ROLLING_CAP + 1];
+    char *rollingBuf = (char*)malloc(ROLLING_CAP + 1);
+    uint8_t *buf = (uint8_t*)malloc(1024);
+    if (!rollingBuf || !buf) {
+      free(buf);
+      free(rollingBuf);
+      http.end();
+      Serial.println("[NHL] OOM allocating stream buffers");
+      return;
+    }
     size_t rollingLen = 0;
     rollingBuf[0] = '\0';
 
-    uint8_t buf[1024];
     unsigned long streamStart = millis();
 
     while (http.connected() && (millis() - streamStart < 6000)) {
       if (paused) break;
       size_t avail = stream->available();
       if (avail > 0) {
-        size_t toRead = (avail > sizeof(buf) - 1) ? sizeof(buf) - 1 : avail;
+        size_t toRead = (avail > 1023) ? 1023 : avail;
         int c = stream->readBytes((char*)buf, toRead);
         if (c > 0) {
           buf[c] = '\0';
@@ -933,14 +940,17 @@ private:
       }
     }
     http.end();
+    free(buf);
 
     if (headBlock.length() < 200) {
+      free(rollingBuf);
       Serial.println("[NHL] Incomplete payload from play-by-play stream");
       pollLandingFallback(teamSnapshot, gameIdSnapshot, genSnapshot);
       return;
     }
 
     String rollingStr(rollingBuf);
+    free(rollingBuf);
 
     lock();
     if (stateGeneration != genSnapshot) {
