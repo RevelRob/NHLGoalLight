@@ -13,6 +13,7 @@
 #include "EventLog.h"
 #include "LedEngine.h"
 #include "AudioEngine.h"
+#include "DisplayEngine.h"
 #include "NhlClient.h"
 #include "ImprovSerial.h"
 #include "WebPortal.h"
@@ -28,6 +29,7 @@ EventLogManager eventLog;
 
 LedEngine leds;
 AudioEngine audio;
+DisplayEngine display;
 NhlClient nhl;
 ImprovSerial improv;
 SystemConfig config;
@@ -70,6 +72,7 @@ void checkGameMuteAutoClear(const GameStatus &gs) {
     gameMuteMask = 0;
     mutedGameId = 0;
     leds.setGameMuted(false);
+    display.setGameMuted(false);
     eventLog.log("[MUTE] New game %d detected — auto-cleared game mute", gs.gameId);
   }
 }
@@ -552,11 +555,13 @@ void setup() {
   // Load persistent configuration from NVS
   loadConfiguration();
 
-  // Initialise LED Engine
+  // Initialise LED & Display Engines
   const TeamData* team = findTeam(config.primary_team);
   leds.begin();
   leds.configure(config);
   leds.setTeam(team);
+  display.begin(config);
+  display.setTeam(team);
 
   // Initialise Audio (Core 0 FreeRTOS worker)
   audio.begin();
@@ -668,8 +673,17 @@ void loop() {
   // 4. Update LED animations (non-blocking)
   leds.update();
 
-  // 5. Update NHL Game Clock ticker
+  // 5. Update NHL Game Clock ticker & GC9A01 Display
   nhl.tick();
+  static unsigned long lastDispTickMs = 0;
+  if (now - lastDispTickMs >= 250UL) {
+    lastDispTickMs = now;
+    GameStatus dGs;
+    UpcomingGame dUp;
+    nhl.getStatusCopy(dGs);
+    nhl.getUpcomingCopy(dUp);
+    display.update(now, dGs, dUp, isApMode);
+  }
 
   // Periodic Serial heartbeat
   static unsigned long lastHeartbeat = 0;
@@ -848,6 +862,10 @@ void triggerGoalCelebration() {
     }
     leds.setMode(mode, durMs);
   }
+
+  if (config.hw_display_enabled && !isGameDisplayMuted()) {
+    display.showEvent(DISP_EVENT_GOAL, durMs);
+  }
 }
 
 void triggerOpponentGoal() {
@@ -858,6 +876,9 @@ void triggerOpponentGoal() {
   if (config.hw_lights_enabled && !isGameLightsMuted()) {
     leds.setMode(LED_OPPONENT_GOAL, 3000);
   }
+  if (config.hw_display_enabled && !isGameDisplayMuted()) {
+    display.showEvent(DISP_EVENT_OPP, 3000);
+  }
 }
 
 void triggerPowerPlay() {
@@ -867,6 +888,9 @@ void triggerPowerPlay() {
   }
   if (config.hw_lights_enabled && !isGameLightsMuted()) {
     leds.setMode(LED_POWER_PLAY, 8000);
+  }
+  if (config.hw_display_enabled && !isGameDisplayMuted()) {
+    display.showEvent(DISP_EVENT_PP, 8000);
   }
 }
 
@@ -885,6 +909,9 @@ void triggerGameWin() {
     }
     leds.setMode(mode, 20000);
   }
+  if (config.hw_display_enabled && !isGameDisplayMuted()) {
+    display.showEvent(DISP_EVENT_WIN, 20000);
+  }
 }
 
 void triggerPeriodAction() {
@@ -893,6 +920,9 @@ void triggerPeriodAction() {
   }
   if (config.hw_lights_enabled && !isGameLightsMuted()) {
     leds.setMode(LED_PERIOD_BUZZER, 2500);
+  }
+  if (config.hw_display_enabled && !isGameDisplayMuted()) {
+    display.showEvent(DISP_EVENT_BUZZER, 2500);
   }
   eventLog.log("[EVENT] Period buzzer alert (mute=0x%02X)", gameMuteMask);
 }
@@ -1379,6 +1409,8 @@ void setupWebServer() {
     json += "\"hwLights\":" + String(config.hw_lights_enabled ? "true" : "false") + ",";
     json += "\"hwSpeaker\":" + String(config.hw_speaker_enabled ? "true" : "false") + ",";
     json += "\"hwDisplay\":" + String(config.hw_display_enabled ? "true" : "false") + ",";
+    json += "\"displayRotation\":" + String(config.display_rotation) + ",";
+    json += "\"displayBrightness\":" + String(config.display_brightness) + ",";
     json += "\"numLeds\":" + String(config.num_leds) + ",";
     json += "\"ledLayout\":" + String(config.led_layout) + ",";
     json += "\"ringLeds\":" + String(config.ring_leds) + ",";
@@ -1453,7 +1485,9 @@ void setupWebServer() {
     if (jsonExtractString(body, "team", sVal) && sVal.length() > 0) {
       if (strcmp(config.primary_team, sVal.c_str()) != 0) {
         safeStrCopy(config.primary_team, sVal.c_str(), sizeof(config.primary_team));
-        leds.setTeam(findTeam(config.primary_team));
+        const TeamData* tmPtr = findTeam(config.primary_team);
+        leds.setTeam(tmPtr);
+        display.setTeam(tmPtr);
         nhl.setTeam(config.primary_team);
       }
     }
@@ -1461,6 +1495,8 @@ void setupWebServer() {
     if (jsonExtractBool(body, "hwLights", bVal)) config.hw_lights_enabled = bVal;
     if (jsonExtractBool(body, "hwSpeaker", bVal)) config.hw_speaker_enabled = bVal;
     if (jsonExtractBool(body, "hwDisplay", bVal)) config.hw_display_enabled = bVal;
+    if (jsonExtractInt(body, "displayRotation", iVal)) config.display_rotation = (uint8_t)constrain(iVal, 0, 3);
+    if (jsonExtractInt(body, "displayBrightness", iVal)) config.display_brightness = (uint8_t)constrain(iVal, 20, 255);
 
     if (jsonExtractInt(body, "ledLayout", iVal)) config.led_layout = (uint8_t)constrain(iVal, 0, 4);
     if (jsonExtractInt(body, "ringLeds", iVal)) config.ring_leds = (uint16_t)constrain(iVal, 4, 120);
@@ -1556,6 +1592,7 @@ void setupWebServer() {
       leds.setAlignmentMode(false);
     }
     leds.configure(config);
+    display.configure(config);
     saveConfiguration();
     eventLog.log("[CONFIG] Saved (layout=%u, delay=%us, ch=%s)",
                  config.led_layout, config.broadcast_delay_sec,
@@ -1590,6 +1627,18 @@ void setupWebServer() {
       prefs.putUChar("bright", config.brightness);
     }
 
+    if (jsonExtractInt(body, "displayBrightness", iVal)) {
+      config.display_brightness = (uint8_t)constrain(iVal, 20, 255);
+      display.configure(config);
+      prefs.putUChar("disp_bri", config.display_brightness);
+    }
+
+    if (jsonExtractInt(body, "displayRotation", iVal)) {
+      config.display_rotation = (uint8_t)constrain(iVal, 0, 3);
+      display.configure(config);
+      prefs.putUChar("disp_rot", config.display_rotation);
+    }
+
     if (jsonExtractInt(body, "volume", iVal)) {
       config.volume_index = (uint8_t)constrain(iVal, 0, 5);
       audio.setVolumeIndex(config.volume_index);
@@ -1613,7 +1662,9 @@ void setupWebServer() {
     if (jsonExtractString(body, "team", sVal) && sVal.length() > 0) {
       if (strcmp(config.primary_team, sVal.c_str()) != 0) {
         safeStrCopy(config.primary_team, sVal.c_str(), sizeof(config.primary_team));
-        leds.setTeam(findTeam(config.primary_team));
+        const TeamData* tmPtr = findTeam(config.primary_team);
+        leds.setTeam(tmPtr);
+        display.setTeam(tmPtr);
         nhl.setTeam(config.primary_team);
         prefs.putString("team", config.primary_team);
         eventLog.log("[USER] Team switched to %s", config.primary_team);
@@ -1742,6 +1793,7 @@ void setupWebServer() {
     }
     if (isGameAudioMuted()) audio.stop();
     leds.setGameMuted(isGameLightsMuted());
+    display.setGameMuted(isGameDisplayMuted());
     eventLog.log("[MUTE] Game %d mask=0x%02X (audio=%d lights=%d display=%d)",
                  mutedGameId, gameMuteMask, isGameAudioMuted(), isGameLightsMuted(), isGameDisplayMuted());
     server.send(200, "application/json", "{\"success\":true,\"gameMute\":" + buildGameMuteJson() + "}");
@@ -1886,7 +1938,7 @@ void setupWebServer() {
   server.on("/api/test", HTTP_POST, []() {
     bool horn = true;
     bool light = true;
-    bool display = true;
+    bool useDisp = true;
     String eventType = "goal";
     uint8_t effect = config.effect_style;
     uint8_t testSpeed = 0;
@@ -1901,7 +1953,7 @@ void setupWebServer() {
       String sVal;
       if (jsonExtractBool(body, "horn", bVal)) horn = bVal;
       if (jsonExtractBool(body, "light", bVal)) light = bVal;
-      if (jsonExtractBool(body, "display", bVal)) display = bVal;
+      if (jsonExtractBool(body, "display", bVal)) useDisp = bVal;
       if (jsonExtractString(body, "event", sVal)) eventType = sVal;
       if (jsonExtractInt(body, "effect", iVal)) effect = (uint8_t)constrain(iVal, 0, 4);
       if (jsonExtractInt(body, "speed", iVal)) testSpeed = (uint8_t)constrain(iVal, 25, 250);
@@ -1912,6 +1964,7 @@ void setupWebServer() {
 
     if (eventType == "stop") {
       leds.returnToIdle();
+      display.clearEvent();
       audio.stop();
       eventLog.log("[TEST] Stopped active celebration");
       server.send(200, "application/json", "{\"success\":true,\"stopped\":true}");
@@ -1923,18 +1976,23 @@ void setupWebServer() {
     if (eventType == "opponent") {
       if (light && config.hw_lights_enabled) leds.setMode(LED_OPPONENT_GOAL, 4000, testSpeed);
       if (horn && config.hw_speaker_enabled) audio.play(TRACK_OPPONENT_BUZZ);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_OPP, 4000);
     } else if (eventType == "powerplay") {
       if (light && config.hw_lights_enabled) leds.setMode(LED_POWER_PLAY, 8000, testSpeed);
       if (horn && config.hw_speaker_enabled) audio.play(TRACK_GAME_START, 3500);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_PP, 8000);
     } else if (eventType == "buzzer") {
       if (light && config.hw_lights_enabled) leds.setMode(LED_PERIOD_BUZZER, 3000, testSpeed);
       if (horn && config.hw_speaker_enabled) audio.play(TRACK_PERIOD_HORN);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_BUZZER, 3000);
     } else if (eventType == "win") {
       if (light && config.hw_lights_enabled) leds.setMode(LED_VICTORY_RAINBOW, 20000, testSpeed);
       if (horn && config.hw_speaker_enabled) audio.play(TRACK_WIN_FANFARE);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_WIN, 20000);
     } else if (eventType == "intermission") {
       if (light && config.hw_lights_enabled) leds.setMode(LED_INTERMISSION, 10000, testSpeed);
       if (horn && config.hw_speaker_enabled) audio.play(TRACK_PERIOD_HORN);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_IDLE, 10000);
     } else {
       uint32_t durMs = (uint32_t)config.celebration_sec * 1000UL;
       if (horn && config.hw_speaker_enabled) {
@@ -1956,8 +2014,53 @@ void setupWebServer() {
           leds.setBeaconTestOverride(testBcnProf, testBcnDual);
         }
       }
+      if (useDisp && config.hw_display_enabled) {
+        display.showEvent(DISP_EVENT_GOAL, durMs);
+      }
     }
     server.send(200, "application/json", "{\"success\":true}");
+  });
+
+  // REST API: Direct Hardware Bench Test (Speaker sounds + GC9A01 display patterns)
+  server.on("/api/bench-test", HTTP_POST, []() {
+    if (!server.hasArg("plain")) {
+      server.send(400, "text/plain", "Bad Request");
+      return;
+    }
+    String kind = "";
+    jsonExtractString(server.arg("plain"), "type", kind);
+
+    if (kind.startsWith("audio_")) {
+      if (kind == "audio_stop") {
+        audio.stop();
+        server.send(200, "application/json", "{\"success\":true,\"message\":\"Audio stopped\"}");
+        return;
+      }
+      if (audio.getVolumeIndex() == 0) {
+        server.send(200, "application/json", "{\"success\":false,\"message\":\"Speaker volume is muted (Level 0)\"}");
+        return;
+      }
+      if (kind == "audio_chirp") audio.playChirp();
+      else if (kind == "audio_sweep") audio.play(TRACK_SWEEP, 3000);
+      else if (kind == "audio_horn") audio.play(TRACK_TEST_HORN, 3500);
+      else if (kind == "audio_buzzer") audio.play(TRACK_PERIOD_HORN, 2500);
+      else if (kind == "audio_pp") audio.play(TRACK_GAME_START, 3500);
+      else if (kind == "audio_opp") audio.play(TRACK_OPPONENT_BUZZ, 1500);
+      else if (kind == "audio_win") audio.play(TRACK_WIN_FANFARE, 5000);
+      eventLog.log("[BENCH] %s", kind.c_str());
+      server.send(200, "application/json", "{\"success\":true,\"message\":\"Playing " + kind + "\"}");
+      return;
+    }
+
+    if (kind == "disp_colors") display.showEvent(DISP_TEST_COLORS, 60000, true);
+    else if (kind == "disp_align") display.showEvent(DISP_TEST_ALIGN, 60000, true);
+    else if (kind == "disp_mock") display.showEvent(DISP_TEST_MOCK, 60000, true);
+    else if (kind == "disp_goal") display.showEvent(DISP_EVENT_GOAL, 10000, true);
+    else if (kind == "disp_sleep") display.showEvent(DISP_TEST_SLEEP, 30000, true);
+    else display.clearEvent();
+
+    eventLog.log("[BENCH] %s", kind.c_str());
+    server.send(200, "application/json", "{\"success\":true,\"message\":\"Display -> " + kind + "\"}");
   });
 
   // REST API: Live Game & System Status
@@ -2113,6 +2216,8 @@ void loadConfiguration() {
   config.hw_lights_enabled = prefs.getBool("hw_light", true);
   config.hw_speaker_enabled = prefs.getBool("hw_audio", true);
   config.hw_display_enabled = prefs.getBool("hw_disp", false);
+  config.display_rotation = prefs.getUChar("disp_rot", 0);
+  config.display_brightness = prefs.getUChar("disp_bri", 220);
 
   config.led_layout = prefs.getUChar("led_lay", LED_LAYOUT_RING);
   uint16_t legacyTotal = prefs.getUShort("n_leds", NUM_LEDS_DEFAULT);
@@ -2194,6 +2299,8 @@ void saveConfiguration() {
   prefs.putBool("hw_light", config.hw_lights_enabled);
   prefs.putBool("hw_audio", config.hw_speaker_enabled);
   prefs.putBool("hw_disp", config.hw_display_enabled);
+  prefs.putUChar("disp_rot", config.display_rotation);
+  prefs.putUChar("disp_bri", config.display_brightness);
 
   prefs.putUShort("n_leds", config.num_leds);
   prefs.putUChar("led_lay", config.led_layout);

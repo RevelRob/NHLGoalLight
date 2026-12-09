@@ -19,7 +19,8 @@ enum SoundTrack {
   TRACK_PERIOD_HORN   = 3,
   TRACK_WIN_FANFARE   = 4,
   TRACK_TEST_HORN     = 5,
-  TRACK_OPPONENT_BUZZ = 6
+  TRACK_OPPONENT_BUZZ = 6,
+  TRACK_SWEEP         = 7
 };
 
 class AudioEngine {
@@ -199,6 +200,13 @@ private:
           sample = (int16_t)(sinf(phase1) * vol * 20000.0f);
           phase1 += (twoPi * freq) / sampleRate;
           if (phase1 >= twoPi) phase1 -= twoPi;
+        } else if (track == TRACK_SWEEP) {
+          float prog = (durMs > 0) ? ((float)elapsed / (float)durMs) : 0.0f;
+          if (prog > 1.0f) prog = 1.0f;
+          float freq = 180.0f + prog * 1620.0f;
+          sample = (int16_t)(sinf(phase1) * vol * 18000.0f);
+          phase1 += (twoPi * freq) / sampleRate;
+          if (phase1 >= twoPi) phase1 -= twoPi;
         }
 
         buffer[i * 2]     = sample;
@@ -286,6 +294,7 @@ public:
       else if (track == TRACK_PERIOD_HORN) durationMs = 3000;
       else if (track == TRACK_OPPONENT_BUZZ) durationMs = 1500;
       else if (track == TRACK_WIN_FANFARE) durationMs = 15000;
+      else if (track == TRACK_SWEEP) durationMs = 3000;
       else durationMs = 4000;
     }
 

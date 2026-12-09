@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.31-beta"
+#define FIRMWARE_VERSION     "1.1.0.32-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -115,6 +115,8 @@ struct SystemConfig {
   bool hw_lights_enabled;    // WS2812B RGB LEDs attached
   bool hw_speaker_enabled;   // MAX98357A I2S audio DAC attached
   bool hw_display_enabled;   // GC9A01 circular LCD attached (Phase 3)
+  uint8_t display_rotation;  // GC9A01 orientation 0..3 (0/90/180/270 deg)
+  uint8_t display_brightness;// GC9A01 software color brightness 20..255
 
   // LED Geometry & Orientation (Lights Tab)
   uint16_t num_leds;           // Derived total pixel count (4 to 300)
@@ -231,6 +233,8 @@ inline void clampGeometryConfig(SystemConfig &cfg) {
   if (cfg.feed_lag_sec > 25) cfg.feed_lag_sec = 25;
   if (cfg.wled_leds < 1) cfg.wled_leds = 60;
   else if (cfg.wled_leds > 300) cfg.wled_leds = 300;
+  cfg.display_rotation &= 0x03;
+  if (cfg.display_brightness < 20) cfg.display_brightness = 20;
   cfg.num_leds = calcTotalLeds(cfg);
 }
 
@@ -245,6 +249,8 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.hw_lights_enabled = true;
   cfg.hw_speaker_enabled = true;
   cfg.hw_display_enabled = false;
+  cfg.display_rotation = 0;
+  cfg.display_brightness = 220;
 
   cfg.led_layout = LED_LAYOUT_RING;
   cfg.ring_leds = NUM_LEDS_DEFAULT;

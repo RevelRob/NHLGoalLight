@@ -308,6 +308,10 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
         <label>Speaker Volume: <span id="volVal">Level 3</span></label>
         <div class="slider-container"><input type="range" id="volSlider" min="0" max="5" value="3"></div>
       </div>
+      <div class="form-group" data-hw="display">
+        <label>Display Brightness (Software Dim): <span id="dispBrightVal">86%</span></label>
+        <div class="slider-container"><input type="range" id="dispBrightSlider" min="20" max="255" value="220"></div>
+      </div>
       <div class="helper-text">⚡ Brightness, volume, team, and delay changes save automatically to flash.</div>
     </div>
   </div>
@@ -816,7 +820,16 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
       <div class="helper-text" style="margin-bottom:12px;">Select the physical modules attached. Unselected hardware options are hidden automatically across all pages.</div>
       <label class="checkbox-row"><input type="checkbox" id="chkHwLights" class="dirty-field" checked><div class="chk-text"><span class="chk-title">💡 Addressable RGB LEDs (WS2812B)</span><span class="chk-desc">Celebration beacon, parallel strips, spiral tower, and ambient idle lighting.</span></div></label>
       <label class="checkbox-row"><input type="checkbox" id="chkHwSpeaker" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 MAX98357A I2S Audio (Speaker)</span><span class="chk-desc">I2S Class-D amplifier for goal horns, buzzers & fanfares.</span></div></label>
-      <label class="checkbox-row"><input type="checkbox" id="chkHwDisplay" class="dirty-field"><div class="chk-text"><span class="chk-title">📺 GC9A01 Circular LCD Display</span><span class="chk-desc">Phase 3 round front scoreboard display (simulator output toggle).</span></div></label>
+      <label class="checkbox-row"><input type="checkbox" id="chkHwDisplay" class="dirty-field"><div class="chk-text"><span class="chk-title">📺 GC9A01 Circular LCD Display</span><span class="chk-desc">Round 240×240 SPI front scoreboard display (`GPIO 5/6/7/11/12`).</span></div></label>
+      <div class="form-group" data-hw="display" style="margin-top:10px; margin-bottom:0;">
+        <label for="dispRotSelect">Display Orientation (Rotation)</label>
+        <select id="dispRotSelect" class="dirty-field">
+          <option value="0">0° (Default)</option>
+          <option value="1">90° Clockwise</option>
+          <option value="2">180° (Upside Down)</option>
+          <option value="3">270° Clockwise</option>
+        </select>
+      </div>
     </div>
 
     <div class="card">
@@ -894,6 +907,33 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
         <code id="devWatchCmd" style="display:block; word-break:break-all; color:#79c0ff; margin-bottom:6px;">python3 Firmware/scripts/watch_live.py http://goallight.local</code>
         <button type="button" style="width:100%; padding:7px; font-size:0.76rem;" onclick="copyWatchCmd()">📋 Copy Terminal Watch Command</button>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>🔧 Hardware Bench Test Studio</h2>
+      <div class="helper-text" style="margin-bottom:10px;">1-tap verification of connected speaker audio and the 240×240 GC9A01 round screen while bench testing.</div>
+      <div style="font-size:0.74rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; margin-bottom:6px;">🔊 Speaker Tests (MAX98357A I2S)</div>
+      <div class="preset-row" style="margin-top:0; margin-bottom:10px;">
+        <button type="button" class="preset-btn" onclick="runBenchTest('audio_chirp')">Chirp</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('audio_sweep')">Sweep</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('audio_horn')">Goal Horn</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('audio_buzzer')">Buzzer</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('audio_pp')">PP Chime</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('audio_opp')">Opp Tone</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('audio_win')">Win</button>
+        <button type="button" class="preset-btn" style="border-color:var(--accent); color:#ffb3b8;" onclick="runBenchTest('audio_stop')">⏹ Stop</button>
+      </div>
+      <div style="font-size:0.74rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; margin-bottom:6px;">📺 GC9A01 Display Tests (SPI 240×240)</div>
+      <div class="preset-row" style="margin-top:0; margin-bottom:8px;">
+        <button type="button" class="preset-btn" onclick="runBenchTest('disp_colors')">RGBW</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('disp_align')">Align / Top</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('disp_mock')">Mock Score</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('disp_goal')">GOAL!</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('disp_sleep')">Sleep</button>
+        <button type="button" class="preset-btn" onclick="runBenchTest('disp_normal')">Normal</button>
+        <button type="button" class="preset-btn" style="color:#58a6ff;" onclick="rotateDisplayStep()">↻ Rotate +90°</button>
+      </div>
+      <div id="benchResult" style="font-size:0.76rem; color:var(--text-muted); text-align:center; min-height:16px;"></div>
     </div>
 
     <div class="card">
@@ -1058,6 +1098,24 @@ volSlider.onchange = () => {
     body: JSON.stringify({ volume: parseInt(volSlider.value, 10), chirp: true })
   }).then(() => showToast('🔊 Volume saved')).catch(console.error);
 };
+
+const dispBrightSlider = document.getElementById('dispBrightSlider');
+const dispBrightVal = document.getElementById('dispBrightVal');
+dispBrightSlider.oninput = () => dispBrightVal.textContent = Math.round((dispBrightSlider.value / 255) * 100) + '%';
+dispBrightSlider.onchange = () => {
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ displayBrightness: parseInt(dispBrightSlider.value, 10) })
+  }).then(() => showToast('📺 Display brightness saved')).catch(console.error);
+};
+
+const dispRotSelect = document.getElementById('dispRotSelect');
+dispRotSelect.addEventListener('change', () => {
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ displayRotation: parseInt(dispRotSelect.value, 10) || 0 })
+  }).then(() => showToast('↻ Display rotation updated')).catch(console.error);
+});
 
 teamSelect.onchange = () => {
   const tm = teamSelect.value;
@@ -1873,6 +1931,36 @@ window.nudgeFeedLag = function(delta) {
   }).then(() => showToast(`⏱️ Feed lag: ${next}s`)).catch(console.error);
 };
 
+window.runBenchTest = function(kind) {
+  const res = document.getElementById('benchResult');
+  fetch('/api/bench-test', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ type: kind })
+  })
+  .then(r => r.json())
+  .then(d => {
+    if (res) res.innerHTML = d.success
+      ? `<span style="color:#4ade80;">✓ ${d.message || kind}</span>`
+      : `<span style="color:#f87171;">⚠️ ${d.message || 'Test skipped'}</span>`;
+    showToast(d.success ? `🔧 ${kind}` : `⚠️ ${d.message}`);
+  })
+  .catch(() => showToast('⚠️ Bench test request failed'));
+};
+
+window.rotateDisplayStep = function() {
+  const cur = parseInt(dispRotSelect.value, 10) || 0;
+  const next = (cur + 1) & 3;
+  dispRotSelect.value = String(next);
+  fetch('/api/quick-set', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ displayRotation: next })
+  }).then(() => {
+    const res = document.getElementById('benchResult');
+    if (res) res.innerHTML = `<span style="color:#58a6ff;">↻ Rotation set to ${next * 90}°</span>`;
+    showToast(`↻ Rotation: ${next * 90}°`);
+  }).catch(console.error);
+};
+
 function renderGameMuteUI() {
   const bA = document.getElementById('btnMuteAudio');
   const bL = document.getElementById('btnMuteLights');
@@ -2574,6 +2662,11 @@ function applyConfigToUI(cfg) {
   if (cfg.hwLights !== undefined) chkHwLights.checked = !!cfg.hwLights;
   if (cfg.hwSpeaker !== undefined) chkHwSpeaker.checked = !!cfg.hwSpeaker;
   if (cfg.hwDisplay !== undefined) chkHwDisplay.checked = !!cfg.hwDisplay;
+  if (cfg.displayRotation !== undefined) dispRotSelect.value = String(cfg.displayRotation & 3);
+  if (cfg.displayBrightness !== undefined) {
+    dispBrightSlider.value = cfg.displayBrightness;
+    dispBrightVal.textContent = Math.round((cfg.displayBrightness / 255) * 100) + '%';
+  }
   updateHardwareVisibility();
 
   if (cfg.ledLayout !== undefined) elLedLayout.value = cfg.ledLayout;
@@ -2932,6 +3025,8 @@ document.getElementById('btnSave').onclick = () => {
     hwLights: chkHwLights.checked,
     hwSpeaker: chkHwSpeaker.checked,
     hwDisplay: chkHwDisplay.checked,
+    displayRotation: parseInt(dispRotSelect.value, 10) || 0,
+    displayBrightness: parseInt(dispBrightSlider.value, 10) || 220,
     ledLayout: geomState.ledLayout,
     ringLeds: geomState.ringLeds,
     stripLeds: geomState.stripLeds,
