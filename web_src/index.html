@@ -93,6 +93,9 @@ button.primary:hover { opacity: 0.92; }
 button.active-toggle { background: rgba(46,160,67,0.22); border-color: var(--success); color: #7ee787; }
 button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accent); color: #ffb3b8; }
 .btn-mute { font-size: 0.78rem; padding: 9px 6px; min-width: 68px; }
+.pass-group { display: flex; align-items: stretch; gap: 6px; }
+.pass-group input { flex: 1; min-width: 0; }
+.btn-eye { flex: 0 0 44px; width: 44px; padding: 0; font-size: 1.1rem; background: var(--btn-bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text); cursor: pointer; touch-action: manipulation; }
 .checkbox-row {
   display: flex; align-items: flex-start; justify-content: flex-start; text-align: left; gap: 12px; margin-bottom: 10px; font-size: 0.88rem; cursor: pointer;
   padding: 9px 10px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); transition: background 0.2s;
@@ -784,16 +787,16 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
       </div>
       <div class="form-group">
         <label for="wifiPass">Wi-Fi Password</label>
-        <div style="position:relative; display:flex; align-items:center;">
-          <input type="password" id="wifiPass" class="dirty-field" placeholder="Enter Wi-Fi Password" autocomplete="new-password" style="padding-right:42px;">
-          <button type="button" id="btnTogglePass" style="position:absolute; right:4px; background:none; border:none; color:var(--text-muted); font-size:1.1rem; padding:4px 8px; flex:none;">👁️</button>
+        <div class="pass-group">
+          <input type="password" id="wifiPass" class="dirty-field" placeholder="Enter Wi-Fi Password" autocomplete="new-password">
+          <button type="button" id="btnTogglePass" class="btn-eye" aria-label="Show password" onclick="togglePassField('wifiPass', this)">👁️</button>
         </div>
       </div>
       <div class="form-group" style="margin-top:14px; border-top:1px solid var(--border); padding-top:12px;">
         <label for="apPass">Hotspot Password (Optional)</label>
-        <div style="position:relative; display:flex; align-items:center;">
-          <input type="password" id="apPass" class="dirty-field" placeholder="Leave blank for open network (min 8 chars)" autocomplete="new-password" style="padding-right:42px;">
-          <button type="button" id="btnToggleApPass" style="position:absolute; right:4px; background:none; border:none; color:var(--text-muted); font-size:1.1rem; padding:4px 8px; flex:none;">👁️</button>
+        <div class="pass-group">
+          <input type="password" id="apPass" class="dirty-field" placeholder="Leave blank for open network (min 8 chars)" autocomplete="new-password">
+          <button type="button" id="btnToggleApPass" class="btn-eye" aria-label="Show hotspot password" onclick="togglePassField('apPass', this)">👁️</button>
         </div>
         <div class="helper-text">Security password for <strong>NHL-Goal-Light-Setup</strong> Wi-Fi. Leave blank for open access.</div>
       </div>
@@ -2481,17 +2484,20 @@ const btnRescan = document.getElementById('btnRescan');
 const wifiPass = document.getElementById('wifiPass');
 const apPass = document.getElementById('apPass');
 let savedSsid = '';
+let savedHasPass = false;
 let scanPollTimer = null;
 
-document.getElementById('btnTogglePass').onclick = () => {
-  const isP = wifiPass.type === 'password';
-  wifiPass.type = isP ? 'text' : 'password';
-  document.getElementById('btnTogglePass').textContent = isP ? '🔒' : '👁️';
-};
-document.getElementById('btnToggleApPass').onclick = () => {
-  const isP = apPass.type === 'password';
-  apPass.type = isP ? 'text' : 'password';
-  document.getElementById('btnToggleApPass').textContent = isP ? '🔒' : '👁️';
+window.togglePassField = function(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  const isP = (inp.type === 'password');
+  const nextType = isP ? 'text' : 'password';
+  inp.type = nextType;
+  inp.setAttribute('type', nextType);
+  if (btn) btn.textContent = isP ? '🙈' : '👁️';
+  if (isP && inputId === 'wifiPass' && !inp.value && savedHasPass) {
+    showToast('🔒 Saved Wi-Fi password is hidden — type a new one to view or change');
+  }
 };
 wifiSelect.onchange = () => {
   if (wifiSelect.value && wifiSelect.value !== '__manual__') {
@@ -2635,6 +2641,8 @@ function applyConfigToUI(cfg) {
     otaChSel.value = cfg.otaBetaChannel ? '1' : '0';
   }
   if (cfg.ssid) { savedSsid = cfg.ssid; wifiSsid.value = cfg.ssid; }
+  savedHasPass = !!cfg.hasPass;
+  wifiPass.placeholder = savedHasPass ? '•••••••• (Saved — enter new to change)' : 'Enter Wi-Fi Password';
   if (cfg.apPass !== undefined) apPass.value = cfg.apPass;
   wifiPass.value = '';
   setDirty(false);

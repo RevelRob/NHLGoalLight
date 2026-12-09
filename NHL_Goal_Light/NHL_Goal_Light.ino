@@ -14,6 +14,7 @@
 #include "LedEngine.h"
 #include "AudioEngine.h"
 #include "NhlClient.h"
+#include "ImprovSerial.h"
 #include "WebPortal.h"
 #include "AppIcon.h"
 
@@ -28,7 +29,9 @@ EventLogManager eventLog;
 LedEngine leds;
 AudioEngine audio;
 NhlClient nhl;
+ImprovSerial improv;
 SystemConfig config;
+unsigned long lastScanStartMs = 0;
 
 const byte DNS_PORT = 53;
 bool isApMode = false;
@@ -578,11 +581,70 @@ void setup() {
                FIRMWARE_VERSION, config.primary_team, config.broadcast_delay_sec);
 }
 
+bool improvIsConnected(String &outUrl) {
+  if (!isApMode && WiFi.status() == WL_CONNECTED) {
+    outUrl = "http://" + WiFi.localIP().toString();
+    return true;
+  }
+  return false;
+}
+
+bool improvProvision(const String &ssid, const String &pass, String &outUrl) {
+  String s = ssid;
+  s.trim();
+  if (s.length() == 0) return false;
+  safeStrCopy(config.wifi_ssid, s.c_str(), sizeof(config.wifi_ssid));
+  safeStrCopy(config.wifi_pass, pass.c_str(), sizeof(config.wifi_pass));
+  saveConfiguration();
+
+  char hostSlug[33];
+  generateHostname(config.device_name, hostSlug, sizeof(hostSlug));
+
+  dnsServer.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  WiFi.setTxPower(WIFI_POWER_11dBm);
+  WiFi.setHostname(hostSlug);
+  WiFi.begin(config.wifi_ssid, config.wifi_pass);
+
+  unsigned long startAttempt = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - startAttempt < 15000UL) {
+    leds.update();
+    delay(100);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    isApMode = false;
+    configTime(0, 0, "pool.ntp.org", "time.google.com");
+    if (MDNS.begin(hostSlug)) {
+      MDNS.setInstanceName(config.device_name);
+      MDNS.addService("http", "tcp", 80);
+    }
+    nhl.setPaused(false);
+    nhl.requestImmediatePoll();
+    leds.returnToIdle();
+#ifdef PIN_STATUS_LED
+    digitalWrite(PIN_STATUS_LED, HIGH);
+#endif
+    outUrl = "http://" + WiFi.localIP().toString();
+    eventLog.log("[IMPROV] Connected '%s' | IP %s | http://%s.local",
+                 config.wifi_ssid, WiFi.localIP().toString().c_str(), hostSlug);
+    return true;
+  }
+
+  isApMode = true;
+  setupNetwork();
+  return false;
+}
+
 // =====================================================
 // MAIN LOOP (Non-blocking Core 1)
 // =====================================================
 void loop() {
   unsigned long now = millis();
+
+  // 0. Process Improv Wi-Fi Serial provisioning packets
+  improv.handleSerial(config.device_name, improvIsConnected, improvProvision);
 
   // Check for scheduled restart
   if (scheduledRestartTime > 0 && now >= scheduledRestartTime) {
@@ -618,10 +680,12 @@ void loop() {
       nhl.getStatusCopy(hbGs);
       checkGameMuteAutoClear(hbGs);
     }
-    Serial.printf("🏒 [NHL Goal Light] Alive! Mode: %s | Free RAM: %u bytes | IP: %s\n",
-                  isApMode ? "AP (SSID: NHL-Goal-Light-Setup)" : "Station Mode",
-                  ESP.getFreeHeap(),
-                  isApMode ? "192.168.4.1" : WiFi.localIP().toString().c_str());
+    if (!improv.isRecentlyActive()) {
+      Serial.printf("🏒 [NHL Goal Light] Alive! Mode: %s | Free RAM: %u bytes | IP: %s\n",
+                    isApMode ? "AP (SSID: NHL-Goal-Light-Setup)" : "Station Mode",
+                    ESP.getFreeHeap(),
+                    isApMode ? "192.168.4.1" : WiFi.localIP().toString().c_str());
+    }
   }
 
   // Execute delayed TV-sync celebrations & events
@@ -897,14 +961,13 @@ void setupNetwork() {
   char hostSlug[33];
   generateHostname(config.device_name, hostSlug, sizeof(hostSlug));
 
-  WiFi.setTxPower(WIFI_POWER_11dBm);
-
   if (isApMode || strlen(config.wifi_ssid) == 0) {
     isApMode = true;
-    Serial.println("[Network] Starting Access Point: " AP_SSID);
-    WiFi.disconnect(true);
+    Serial.println("[Network] Starting Access Point (AP+STA for Wi-Fi scan): " AP_SSID);
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.setTxPower(WIFI_POWER_11dBm);
+    WiFi.disconnect(false);
     delay(50);
-    WiFi.mode(WIFI_AP);
     WiFi.softAPConfig(apIP, apIP, netMsk);
     bool apSuccess = false;
     if (strlen(config.ap_password) >= 8) {
@@ -917,7 +980,8 @@ void setupNetwork() {
     delay(100);
 
     dnsServer.start(DNS_PORT, "*", apIP);
-    WiFi.scanNetworks(true);
+    WiFi.scanNetworks(true, false, false, 120);
+    lastScanStartMs = millis();
 
     leds.setMode(LED_AP_CONFIG);
 #ifdef PIN_STATUS_LED
@@ -925,9 +989,10 @@ void setupNetwork() {
 #endif
   } else {
     Serial.printf("[Network] Connecting to Wi-Fi '%s' as '%s.local'...\n", config.wifi_ssid, hostSlug);
-    WiFi.disconnect(true);
+    WiFi.disconnect(false);
     delay(100);
     WiFi.mode(WIFI_STA);
+    WiFi.setTxPower(WIFI_POWER_11dBm);
     WiFi.setHostname(hostSlug);
     WiFi.begin(config.wifi_ssid, config.wifi_pass);
 
@@ -959,9 +1024,10 @@ void setupNetwork() {
     } else {
       Serial.printf("\n[Network] Could not connect to '%s'. Starting fallback Captive Portal (192.168.4.1)...\n", config.wifi_ssid);
       isApMode = true;
-      WiFi.disconnect(true);
+      WiFi.mode(WIFI_AP_STA);
+      WiFi.setTxPower(WIFI_POWER_11dBm);
+      WiFi.disconnect(false);
       delay(50);
-      WiFi.mode(WIFI_AP);
       WiFi.softAPConfig(apIP, apIP, netMsk);
       if (strlen(config.ap_password) >= 8) {
         WiFi.softAP(AP_SSID, config.ap_password);
@@ -969,7 +1035,8 @@ void setupNetwork() {
         WiFi.softAP(AP_SSID);
       }
       dnsServer.start(DNS_PORT, "*", apIP);
-      WiFi.scanNetworks(true);
+      WiFi.scanNetworks(true, false, false, 120);
+      lastScanStartMs = millis();
       leds.setMode(LED_AP_CONFIG);
 #ifdef PIN_STATUS_LED
       digitalWrite(PIN_STATUS_LED, LOW);
@@ -1254,17 +1321,27 @@ void setupWebServer() {
 
   // REST API: Wi-Fi Scanner (GET)
   server.on("/api/scan", HTTP_GET, []() {
+    if (WiFi.getMode() == WIFI_MODE_AP) {
+      WiFi.mode(WIFI_AP_STA);
+      delay(50);
+    }
     int16_t scanStatus = WiFi.scanComplete();
     if (scanStatus == WIFI_SCAN_RUNNING) {
       server.send(202, "application/json", "{\"scanning\":true}");
       return;
     }
     if (scanStatus == WIFI_SCAN_FAILED) {
-      WiFi.scanNetworks(true);
-      server.send(202, "application/json", "{\"scanning\":true}");
+      if (lastScanStartMs == 0 || (millis() - lastScanStartMs > 3000UL)) {
+        WiFi.scanNetworks(true, false, false, 120);
+        lastScanStartMs = millis();
+        server.send(202, "application/json", "{\"scanning\":true}");
+      } else {
+        server.send(200, "application/json", "[]");
+      }
       return;
     }
 
+    lastScanStartMs = 0;
     String json = "[";
     int count = scanStatus;
     int added = 0;
@@ -1284,8 +1361,13 @@ void setupWebServer() {
 
   // REST API: Wi-Fi Scanner (POST)
   server.on("/api/scan", HTTP_POST, []() {
+    if (WiFi.getMode() == WIFI_MODE_AP) {
+      WiFi.mode(WIFI_AP_STA);
+      delay(50);
+    }
     WiFi.scanDelete();
-    WiFi.scanNetworks(true);
+    WiFi.scanNetworks(true, false, false, 120);
+    lastScanStartMs = millis();
     server.send(202, "application/json", "{\"scanning\":true}");
   });
 
@@ -1345,6 +1427,7 @@ void setupWebServer() {
     }
     json += "],";
     json += "\"ssid\":\"" + jsonEscape(String(config.wifi_ssid)) + "\",";
+    json += "\"hasPass\":" + String(strlen(config.wifi_pass) > 0 ? "true" : "false") + ",";
     json += "\"apPass\":\"" + jsonEscape(String(config.ap_password)) + "\"";
     json += "}";
     server.send(200, "application/json", json);

@@ -142,7 +142,7 @@
   </div>
 
   <div class="card">
-    <div class="badge">ESP32-S3 FIRMWARE (v1.1.0.2)</div>
+    <div class="badge" id="fwVersionBadge">ESP32-S3 FIRMWARE</div>
     <h1>⚡ Web Browser Flasher</h1>
     <p>Install or update your NHL Goal Light firmware directly from your web browser with one click. No terminal, Python, or drivers required.</p>
 
@@ -151,7 +151,7 @@
         <li>Connect your <strong>ESP32-S3 Super Mini</strong> (or compatible ESP32-S3) via USB-C.</li>
         <li>Ensure you are in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.</li>
         <li>Click <strong>Install Firmware</strong> below and choose your USB serial port.</li>
-        <li>Once flashed, tap <strong>Next</strong> to enter your home Wi-Fi credentials!</li>
+        <li>Once flashed, click <strong>Next</strong> to connect to your home Wi-Fi over USB, then tap <strong>Visit Device</strong>!</li>
       </ol>
     </div>
 
@@ -179,5 +179,16 @@
       If your board does not appear, hold <strong>BOOT (0)</strong>, click <strong>RST</strong> once, then release <strong>BOOT</strong>.
     </div>
   </div>
+  <script>
+    fetch('../manifest.json?t=' + Date.now())
+      .then(r => r.ok ? r.json() : null)
+      .then(m => {
+        if (m && m.version) {
+          const b = document.getElementById('fwVersionBadge');
+          if (b) b.textContent = 'ESP32-S3 FIRMWARE (v' + m.version + ')';
+        }
+      })
+      .catch(() => {});
+  </script>
 </body>
 </html>
