@@ -1,4 +1,4 @@
-# Project Roadmap & Future Enhancements
+# Project Roadmap & Future Enhancements (`v1.1.0.33-beta`)
 
 This document tracks completed V3 hardware/firmware milestones and upcoming features for **Revel NHL Goal Light**.
 
@@ -9,67 +9,67 @@ This document tracks completed V3 hardware/firmware milestones and upcoming feat
 ```mermaid
 timeline
     title Project Evolution
-    Phase 1 : V3 Carrier PCB Rev 4.10 & Lift-Off Enclosure : MAX98357A I2S Synth : 5-Tab PWA Web Portal : Adaptive NHL Polling : Manual & Cloud OTA : Web Flasher
-    Phase 2 : TV Broadcast Delay & Clock Matcher (In Testing) : WebPortal UX Refactor : Background HTTP Polling : MicroSD MP3 Playback : Power Play situationCode : Intermission & Night Mode
-    Phase 3 : GC9A01 1.28" Round LCD Driver : Team Logos & Live Scoreboard : Scorer & Assist Graphics
-    Phase 4 : GitHub Actions CI/CD : Home Assistant MQTT Discovery : Whole-House Light Sync : ESP-NOW Multi-Light Mesh
+    Phase 1 : V3 Carrier PCB Rev 4.12 & Lift-Off Enclosure : MAX98357A I2S Synth : 5-Tab PWA Web Portal : Adaptive NHL Polling : Manual & Cloud OTA : Web Flasher
+    Phase 2 : TV Broadcast Delay & Feed-Lag Sync : Core 0 NHL Polling & Telemetry : 71 FPS Halogen Beacon & 9 Idle Modes : Power Play & Intermission : WLED UDP Sync : Improv USB Wi-Fi & Stable/Beta Flasher
+    Phase 3 : Native GC9A01 1.28" Round LCD Driver & Bench Test Studio : min_spiffs 1.9 MB OTA Partitioning : MicroSD MP3 Playback & Team Logos
+    Phase 4 : GitHub Actions CI/CD (Done) : Home Assistant MQTT Discovery : ESP-NOW Multi-Light Mesh
 ```
 
 ---
 
 ## 📍 Phase 1: Core Goal Light, V3 Hardware & Web Portal (Completed)
 
-- [x] Custom **V3 Carrier PCB (`Rev 4.10`)** (`Ø 78.0 × 73.0 mm`, `SB240` Schottky isolation, `330 Ω` `R1`, `1000 µF` `C1` + `47 µF` `C2`, `JP_GAIN`, `SW1`, `J_LCD`/`J_LED`/`J_PWR`/`J_BTN`).
-- [x] **V3 Lift-Off 3D-Printable Enclosure** (`CAD_V3/` & `MakerWorld/` — 9 Bambu Studio `.3mf` plates, 24+ verified watertight STLs).
-- [x] Wi-Fi Manager with SoftAP captive portal fallback (`NHL-Goal-Light-Setup` on `192.168.4.1`) and dynamic unique mDNS (`goallight-<mac>.local` / custom device slug).
-- [x] Embedded dark-mode PWA Web Portal (`WebPortal.h` + `AppIcon.h` + `/manifest.json`):
-  - 32-team selector with official team colors + **Classic Stadium Red** option.
-  - Brightness, celebration effect style (5 effects), idle lighting style (5 effects), duration, and live volume slider with acoustic feedback chirp.
-  - **Event Simulator Studio** for independent Lights / Sound / Display testing.
-  - **Manual OTA (`/api/update`)** + **1-Click Cloud OTA (`/api/ota-cloud`)** with real-time progress bar and GitHub release checker (with Beta toggle).
+- [x] Custom **V3 Carrier PCB (`Rev 4.12`)** (`Ø 78.0 × 73.0 mm`, `DO-201AD` `D1` Schottky isolation `SB540`/`1N5822`/`SB340`/`SB240`, `330 Ω` `R1`, `1000 µF` `C1` + `47 µF` `C2`, `JP_GAIN`, `SW1`, `J_LCD`/`J_LED`/`J_LED_PWR`/`J_PWR`/`J_PWR_TB`/`J_BTN`).
+- [x] **V3 Lift-Off 3D-Printable Enclosure** (`CAD_V3/` & `MakerWorld/` — 9 Bambu Studio `.3mf` plates, verified watertight STLs).
+- [x] Wi-Fi Manager with SoftAP captive portal fallback (`NHL-Goal-Light-Setup` on `192.168.4.1`), AP-mode `/api/scan` backoff, **Improv Wi-Fi Serial (`ImprovSerial.h`)** USB setup, and dynamic unique mDNS (`goallight-<mac>.local` / custom device slug).
+- [x] Embedded dark-mode PWA Web Portal (`web_src/index.html` $\rightarrow$ gzipped `WebPortal.h` via `scripts/build_web_portal.py`):
+  - 32-team selector with official channel-lifted team colors + pure **Classic Stadium Red** option.
+  - Brightness, 5 celebration effects (including 71 FPS Halogen Beacon w/ 3 fade profiles & Dual 180°), 9 idle effects (`0..8`), 17 per-animation speed controls, celebration duration, and live volume slider with acoustic feedback chirp.
+  - Interactive 4-Strip corner order/direction mapper + single-strip isolation test, **Event Simulator Studio**, and **`#tab-dev` Developer & Diagnostics** sub-page.
+  - **Manual OTA (`/api/update`)** + **1-Click Cloud OTA (`/api/ota-cloud`)** with persistent **Stable vs. Beta** channel selector, Core 0 6-hour background GitHub polling, and Stable rollback.
 - [x] Streaming NHL API polling client (`/club-schedule`, `/play-by-play`, `/landing` fallback) and 1s live game clock ticker.
-- [x] Non-blocking `WS2812B` animation engine (`LedEngine.h`) and Core 0 real-time `MAX98357A` I2S harmonic synthesizer (`AudioEngine.h`).
+- [x] Non-blocking `WS2812B` animation engine (`LedEngine.h`), companion **WLED UDP (`DNRGB`, port `21324`)** mirroring, and Core 0 real-time `MAX98357A` I2S harmonic synthesizer (`AudioEngine.h`).
 - [x] Physical button debouncer on `GPIO 9` (`J_BTN`/`SW1`) + `GPIO 0` (`BOOT`): Single press = Volume cycle, Double press = Test goal celebration, 4s Hold = Reset Wi-Fi & enter AP mode.
-- [x] ESP Web Tools browser flasher (`web_flasher/` and `docs/`) + CLI flasher (`flash_device.sh`).
+- [x] ESP Web Tools browser flasher (`web_flasher/` and `docs/flasher/`) with **Stable (`v1.1.0.6`)** & **Beta (`v1.1.0.33-beta`)** picker + Improv USB Wi-Fi + CLI flasher (`flash_device.sh`).
 
 ---
 
-## 📍 Phase 2: Firmware Polish, TV Sync & Multi-Event Audio (In Progress)
+## 📍 Phase 2: Firmware Polish, TV Sync & Multi-Event Engine (Completed)
 
-- [x] **TV Broadcast Delay & Clock Synchronisation (In Testing / Refining)**:
-  - 0–120s broadcast delay buffer with whistle-compensated latency subtraction.
-  - Broadcaster presets, direct TV scoreboard clock matcher, 1-tap Whistle / Puck Drop sync, and Recent Arena Events timeline sync.
-- [ ] **WebPortal & Core Firmware Refactor (Next Up)**:
-  - Fix WebPortal layout/UX issues (Diagnostics grid, `Live` vs. `Sync` duplication, auto-save vs. Save bar clarity, dedicated `/api/reboot`, gzipped web assets).
-  - Fix `NVS` persistence in `/api/quick-set`, add thread-safe mutex around `AudioEngine` I2S writes, and move `NhlClient::poll()` to a background Core 0 task.
-- [ ] **Power Play (`situationCode`) & Live Event Wiring**:
-  - Parse `situationCode` (e.g. `1451` / `1541`) in `NhlClient.h` to trigger live Power Play lights/sound.
-  - Wire `alert_opponent_sound` and live `alert_intermission` LED transitions.
-- [ ] **MicroSD MP3 / WAV Playback & Remote Asset Sync**:
-  - Stream team-specific `.mp3`/`.wav` goal horns from the V3 `U3` 3.3V-direct Mini MicroSD module (`GPIO 10–13`), plus OTA asset sync from GitHub (see [REMOTE_ASSETS_SYNC.md](REMOTE_ASSETS_SYNC.md)).
+- [x] **TV Broadcast Delay, Feed-Lag & Clock Synchronisation**:
+  - `0–180 s` broadcast delay buffer with Cloudflare `Age` (`apiCacheAge`) + configurable learned **`feed_lag_sec`** (`0–25 s`, default `6 s`) subtraction.
+  - Broadcaster presets, direct TV scoreboard clock matcher, `"I Just Saw the Goal on TV!"` one-tap calibration (`/api/sync-saw-goal`), retroactive multi-faceoff matching (`recentResumes[6]`), and disallowed-goal queue cancellation.
+- [x] **WebPortal & Core Firmware Refactor**:
+  - Gzipped `web_src/index.html` build pipeline, `#tab-dev` Developer & Diagnostics page, `/api/reboot`, `/api/factory-reset`, thread-safe `AudioEngine` & `EventLog` (`160` entries, `/api/telemetry?since=`), live `scripts/watch_live.py` watcher, and background Core 0 `nhlPollTask`.
+- [x] **Power Play (`situationCode`), Live Event Wiring & Granular Mute**:
+  - Live `situationCode` man-advantage parsing in `NhlClient.h` triggering Gold/Team Power Play waves and charge audio.
+  - Wired `alert_opponent_sound`, `LED_PERIOD_BUZZER`, live `alert_intermission` glow transitions (`Calm Breathe`, `Dim Solid`, `Dark Off`), and **Mute This Game** (`Audio` / `Lights` / `Display` / `All`).
+- [x] **Companion Whole-House WLED UDP Sync**: Real-time `DNRGB` (`UDP 21324`) streaming (`Events Only` or `Always Mirror`).
+
+---
+
+## 📍 Phase 3: Round LCD Display (`GC9A01`), Partition Expansion & MicroSD Audio (In Progress) 📺
+
+V3 hardware (`01_V3` bezel + `22_GC9A01_Rear_Retainer_Clip` + `J_LCD` 1-to-1 `1×7` ribbon on `GPIO 5/6/7/11/12`) is paired with the native firmware driver:
+
+- [x] **Zero-Dependency Native `GC9A01` 40 MHz SPI Driver (`DisplayEngine.h`)**:
+  - Live game scoreboard, Goal / Opponent Goal / Power Play / Period End / Intermission / Win splash overlays, software RGB565 dimming (`20–255`), `0°/90°/180°/270°` rotation, **Mirror Display** toggle for alternate 7-pin panels, `DISPOFF+SLPIN` sleep, and **Hardware Bench Test Studio** (`Color Bars`, `Scoreboard`, `Goal Splash`, `Alignment`).
+- [ ] **Flash Partition Expansion (`min_spiffs` 1.9 MB × 2 OTA Slots) *(High Priority Next Step)***:
+  - Current `v1.1.0.33-beta` binary is `1,291,355 / 1,310,720 bytes` (`98%` of the default `1.25 MB` app partition, `~19.4 KB` free).
+  - Switch `4 MB` builds to **`min_spiffs`** (`1.9 MB` app0 / `1.9 MB` app1 — **`+650 KB` headroom**) via one-time USB Web Flasher reinstall before promoting **`v1.2.0` Stable**, unlocking space for audio & display assets.
+- [ ] **MicroSD MP3 / WAV Playback & Team Graphics (`U3` `GPIO 10–13`)**:
+  - Stream team-specific `.mp3`/`.wav` goal horns and 16-bit RGB565 team logos (`logo_240.bin`) from the V3 3.3V-direct Mini MicroSD module (`ENABLE_MICROSD_MODULE 1`), plus GitHub remote asset sync ([REMOTE_ASSETS_SYNC.md](REMOTE_ASSETS_SYNC.md)).
 - [ ] **Pre-Game Notification, Night Mode & Multi-Team**:
   - Scheduled dimming / quiet hours for late games and optional secondary team tracking.
 
 ---
 
-## 📍 Phase 3: Round LCD Display Integration (`GC9A01` 1.28" 240×240) 📺
-
-V3 hardware (`01_V3` bezel + `22_GC9A01_Rear_Retainer_Clip` + `J_LCD` 1-to-1 `1×7` ribbon on `GPIO 5/6/7/11/12`) is already built and verified for the `GC9A01` IPS LCD:
-
-- **Framework**: `TFT_eSPI` or LVGL 9 with SPI DMA rendering (`60 FPS`), sharing `SCK`/`MOSI` with `U3` MicroSD.
-- **Dynamic Assets**: Stream 16-bit RGB565 raw team logos (`logo_240.bin`) from MicroSD / flash.
-- **Planned Screens**: Idle Team Logo + Next Game Countdown, Pregame Matchup Card, Live Scoreboard (`AWAY 3 - 1 HOME`, Period, Clock), Flashing Goal Celebration Banner, Power Play 2:00 Timer, Intermission Shots-on-Goal Summary, and Final Victory Screen.
-
----
-
 ## 📍 Phase 4: CI/CD, Home Assistant & ESP-NOW Multi-Light Sync 📡
 
-- [ ] **Automated GitHub Actions Firmware Builds**: Compile and deploy `bootloader.bin`, `partitions.bin`, `boot_app0.bin`, `firmware.bin`, and `merged.bin` to `docs/builds/` on release tags.
-- [ ] **Home Assistant MQTT Integration**: Wire the existing **System** tab Home Assistant UI controls (`chkHaEnabled`, `haBroker`, `haUser`, `haPass`) to MQTT auto-discovery (`light`, `sensor`, `button`, `select`).
-- [ ] **Whole-House Goal Sync**: Broadcast MQTT or webhook events to sync smart home lights (Hue, LIFX, WLED).
+- [x] **Automated GitHub Actions Firmware Builds**: [`.github/workflows/release.yml`](.github/workflows/release.yml) compiles `NHL_Goal_Light.ino`, publishes `firmware.bin` + `merged.bin` to GitHub Releases, and updates `docs/` manifests on `v*` tags.
+- [ ] **Home Assistant MQTT Integration**: MQTT auto-discovery (`light`, `sensor`, `button`, `select`) once partition headroom (`min_spiffs`) is expanded.
 - [ ] **ESP-NOW Wireless Mesh (Master & Satellite Beacons)**:
-  - Sub-5 ms peer-to-peer ESP-NOW broadcast from a Master Goal Light (running NHL polling + TV delay buffer) to Satellite units in other rooms.
-  - Automatic Wi-Fi channel discovery, 1-tap pairing, and independent satellite volume/brightness/celebration profiles.
+  - Sub-5 ms peer-to-peer ESP-NOW broadcast from a Master Goal Light (running NHL polling + TV delay buffer) to Satellite units in other rooms, with independent satellite volume/brightness/celebration profiles.
 
 ---
 
@@ -81,6 +81,6 @@ V3 hardware (`01_V3` bezel + `22_GC9A01_Rear_Retainer_Clip` + `J_LCD` 1-to-1 `1�
 
 ## 🌐 Community Charter, Open Source & MakerWorld 3D Models
 
-- **100% Free & Open Source**: Source code, schematics, Carrier PCB `Rev 4.10` Gerbers, and 3D-printable V3 models are shared freely for personal non-commercial use.
-- **Verified V3 Hardware & Print Profiles**: Complete V3 Bambu Studio `.3mf` plates (`Plate_01`–`Plate_09` for X1C & A1 Mini) and STLs are in `MakerWorld/` and `CAD_V3/`, paired with `PCB_V3/`.
-- **Proudly Vibe Coded & Transparent**: Built collaboratively with AI-assisted engineering alongside physical hardware validation (`ESP32-S3 SuperMini` + `Rev 4.10` PCB + V3 prints) and open for community review and pull requests.
+- **100% Free & Open Source**: Source code, schematics, Carrier PCB `Rev 4.12` Gerbers, and 3D-printable V3 models are shared freely for personal non-commercial use.
+- **Verified V3 Hardware & Print Profiles**: Complete V3 Bambu Studio `.3mf` plates (`Plate_01`–`Plate_09`) and STLs are in `MakerWorld/` and `CAD_V3/`, paired with `PCB_V3/`.
+- **Proudly Vibe Coded & Transparent**: Built collaboratively with AI-assisted engineering alongside physical hardware validation (`ESP32-S3 SuperMini` + `Rev 4.12` PCB + `GC9A01` + V3 prints) and open for community review and pull requests.

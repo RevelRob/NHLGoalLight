@@ -1,22 +1,33 @@
-# Storage Expansion Guide: Mini MicroSD & High-Capacity Flash
+# Storage Expansion & 4MB Partition Roadmap (`Rev 4.12` / `v1.1.0.33-beta`)
 
-This guide covers storage expansion on **Revel NHL Goal Light V3** for custom team goal horns, sirens, victory fanfares, and future round display graphics.
+This guide covers storage expansion on **Revel NHL Goal Light V3** for custom team goal horns, sirens, victory fanfares, round display graphics, and `4MB` ESP32-S3 SuperMini OTA partition sizing.
 
 ---
 
 ## 1. Storage Comparison Overview
 
-| Method | Usable Capacity | Remote Wi-Fi Downloads? | Extra Hardware Needed | Status in `v1.1.0.24-beta` |
+| Method | Usable Capacity | Remote Wi-Fi Downloads? | Extra Hardware Needed | Status in `v1.1.0.33-beta` |
 | :--- | :--- | :--- | :--- | :--- |
 | **Built-In I2S Harmonic Synth** *(Default)* | 0 bytes external | N/A (Synthesized real-time) | None (`MAX98357A` only) | **Active** (`ENABLE_MICROSD_MODULE 0`) |
-| **Mini MicroSD SPI Module (`U3`)** *(V3 PCB)* | **4 GB – 32 GB** (`FAT32`) | **Planned** (ESP32 writes to SD over Wi-Fi) | `1×6` **3.3V-direct** Mini MicroSD module + card | **Hardware wired & `SD.begin()` supported**; MP3/WAV decoder planned |
+| **Mini MicroSD SPI Module (`U3`)** *(V3 PCB)* | **4 GB – 32 GB** (`FAT32`) | **Planned** (ESP32 writes to SD over Wi-Fi) | `1×6` **3.3V-direct** Mini MicroSD module + card | **Hardware wired & `SD.begin()` supported**; MP3/WAV & logo `.bin` streaming queued behind `min_spiffs` |
 | **ESP32-S3 16MB Flash (`LittleFS`)** | **10 MB – 12 MB** | **Planned** | 16MB Flash ESP32-S3 variant | Planned (standard SuperMini `S3FH4R2` is 4MB Flash) |
 
 ---
 
-## 2. V3 Mini MicroSD Module (`U3` on Carrier PCB `Rev 4.10`)
+## 2. `4MB` Flash Partition Roadmap (`default` vs. `min_spiffs`)
 
-The V3 Carrier PCB `Rev 4.10` includes a dedicated `1×6` female socket (`U3`) at `Y = -2.0 mm` positioned right behind the pedestal's hidden `40.0 mm` rear service window (with `+7.5 mm` inserted microSD card clearance).
+Standard **ESP32-S3 SuperMini (`S3FH4R2`)** modules ship with **`4 MB`** of flash memory partitioned across two Over-the-Air (OTA) slots:
+
+| Partition Scheme | App Slot Size (`ota_0` / `ota_1`) | `v1.1.0.33-beta` Usage | Notes |
+| :--- | :---: | :---: | :--- |
+| **`default` (`4M`)** *(Current)* | `1,310,720 B` (`1.25 MB`) × 2 | **`1,291,355 B` (`98%`, `~19.4 KB` free)** | Preserves existing SPIFFS space; fits native `GC9A01` + Bench Studio + Improv USB |
+| **`min_spiffs` (`4M`)** *(Next Milestone)* | `1,966,080 B` (`1.9 MB`) × 2 | `~65%` (**`+655 KB` headroom**) | Planned via **one-time USB Web Flasher reinstall** before `v1.2.0` Stable to unlock MicroSD MP3/asset support & Home Assistant MQTT |
+
+---
+
+## 3. V3 Mini MicroSD Module (`U3` on Carrier PCB `Rev 4.12`)
+
+The V3 Carrier PCB `Rev 4.12` includes a dedicated `1×6` female socket (`U3`) at `Y = -2.0 mm` positioned right behind the pedestal's hidden `40.0 mm` rear service window (with `+7.5 mm` inserted microSD card clearance).
 
 ### Hardware Requirements
 - **Module Type**: Compact **`1×6` 3.3V-direct Mini MicroSD SPI breakout** (`~17.7 × 17.6 mm`) **without** an onboard `AMS1117` 5V-to-3.3V regulator.
@@ -38,7 +49,7 @@ The V3 Carrier PCB `Rev 4.10` includes a dedicated `1×6` female socket (`U3`) a
 
 ---
 
-## 3. Shared SPI Bus & Complete Pin Budget (`ESP32-S3 SuperMini` `Rev 4.10`)
+## 4. Shared SPI Bus & Complete Pin Budget (`ESP32-S3 SuperMini` `Rev 4.12`)
 
 The **Mini MicroSD (`U3`)** and the **GC9A01 Round LCD (`J_LCD`)** share the hardware SPI bus (`SCK` + `MOSI`) with separate Chip Select (`CS`) pins:
 
@@ -52,7 +63,7 @@ flowchart LR
         CS_LCD["GPIO 7 (LCD CS)"]
     end
 
-    subgraph Peripherals ["Shared SPI Peripherals (PCB Rev 4.10)"]
+    subgraph Peripherals ["Shared SPI Peripherals (PCB Rev 4.12)"]
         SD["U3: Mini MicroSD (3.3V)"]
         LCD["J_LCD: GC9A01 Round LCD (3.3V)"]
     end
@@ -66,14 +77,14 @@ flowchart LR
     CS_LCD --->|Enable LCD| LCD
 ```
 
-### Complete `Rev 4.10` Pin Budget (Matches `Config.h` 1-to-1)
+### Complete `Rev 4.12` Pin Budget (Matches `Config.h` 1-to-1)
 
 | Peripheral | Signal | GPIO | Function |
 | :--- | :--- | :---: | :--- |
 | **MAX98357A I2S** | `BCLK` | `GPIO 1` | Audio Bit Clock |
 | **MAX98357A I2S** | `LRC` (`WS`) | `GPIO 2` | Audio Word Select |
 | **MAX98357A I2S** | `DIN` | `GPIO 3` | Audio Serial Data (`PIN_I2S_DOUT`) |
-| **WS2812B LEDs** | `DIN` | `GPIO 4` | Addressable LED Data (via `330 Ω` `R1`) |
+| **WS2812B LEDs** | `DATA` (`DIN`) | `GPIO 4` | Addressable LED Data (via `330 Ω` `R1` to `J_LED DATA`) |
 | **GC9A01 Round LCD** | `RST` | `GPIO 5` | Display Hardware Reset |
 | **GC9A01 Round LCD** | `DC` | `GPIO 6` | Display Data / Command |
 | **GC9A01 Round LCD** | `CS` | `GPIO 7` | Active-low Display Chip Select |
@@ -86,7 +97,7 @@ flowchart LR
 
 ---
 
-## 4. Optional: 16MB Onboard Flash Partitioning (Custom ESP32-S3 Boards)
+## 5. Optional: 16MB Onboard Flash Partitioning (Custom ESP32-S3 Boards)
 
 Standard `ESP32-S3 SuperMini` (`S3FH4R2`) boards ship with **4MB** Flash (see [WEB_FLASHER_GUIDE.md](WEB_FLASHER_GUIDE.md)). If you use a custom **16MB Flash** ESP32-S3 module and want `LittleFS` audio storage without an SD card, you can allocate ~11.75 MB for `LittleFS`:
 
@@ -101,7 +112,7 @@ spiffs,   data, spiffs,  0x410000, 0xBC0000, # 11.75 MB LittleFS Storage
 
 ---
 
-## 5. Summary & Recommendation
+## 6. Summary & Recommendation
 
 1. **Out-of-the-Box Today**: Compile and flash [NHL_Goal_Light.ino](NHL_Goal_Light/NHL_Goal_Light.ino) with `ENABLE_MICROSD_MODULE 0` — the built-in `MAX98357A` I2S synthesizer plays goal horns, arena buzzers, and victory fanfares immediately with zero external storage files needed.
-2. **Future Custom Team Horns & LCD Logos**: Populate `U3` with a 3.3V-direct `1×6` Mini MicroSD module and a `FAT32` microSD card (`≤ 32 GB`) — the V3 Carrier PCB `Rev 4.10` and Pedestal rear service window are already wired and mechanically cleared for it.
+2. **Future Custom Team Horns & LCD Logos**: Populate `U3` with a 3.3V-direct `1×6` Mini MicroSD module and a `FAT32` microSD card (`≤ 32 GB`) — the V3 Carrier PCB `Rev 4.12` and Pedestal rear service window are already wired and mechanically cleared for it.

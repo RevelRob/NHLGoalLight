@@ -1,6 +1,6 @@
-# NHL Public Web API Guide for ESP32 (`v1.1.0.24-beta`)
+# NHL Public Web API Guide for ESP32 (`v1.1.0.33-beta`)
 
-This guide documents the NHL Web API endpoints (`api-web.nhle.com/v1`) used by [NhlClient.h](NHL_Goal_Light/NhlClient.h), their payload structures, game state progressions, streaming optimizations, and future `situationCode` reference.
+This guide documents the NHL Web API endpoints (`api-web.nhle.com/v1`) used by [NhlClient.h](NHL_Goal_Light/NhlClient.h), their payload structures, game state progressions, feed-lag & Cloudflare `Age` compensation, streaming optimizations, and active `situationCode` Power Play decoding.
 
 ---
 
@@ -9,9 +9,9 @@ This guide documents the NHL Web API endpoints (`api-web.nhle.com/v1`) used by [
 - **Base URL**: `https://api-web.nhle.com/v1`
 - **Authentication**: None required (public JSON endpoints over HTTPS).
 - **ESP32 TLS**: Uses `WiFiClientSecure` with `client.setInsecure()` to avoid certificate expiration bricking.
-- **Headers**:
+- **Headers & Diagnostics**:
   - `User-Agent`: `NHL-GoalLight/1.0` on `/club-schedule`, browser-style UA on `/play-by-play` and `/landing`.
-  - Cache-busting query parameter `?_={millis}` on live game endpoints plus `Date` and `Age` response header collection for Cloudflare edge diagnostics.
+  - Cache-busting query parameter `?_={millis}` on live game endpoints plus `Date` and `Age` response header collection (`apiCacheAge`) for Cloudflare edge lag compensation and Sync diagnostics.
 
 ---
 
@@ -31,11 +31,13 @@ GET https://api-web.nhle.com/v1/club-schedule/{team_abbrev}/week/now
 ```http
 GET https://api-web.nhle.com/v1/gamecenter/{gameId}/play-by-play?_={millis}
 ```
-- **Usage**: Polled every `3 s` during `LIVE`/`CRIT` play and every `15 s` during intermission.
+- **Usage**: Polled every `3 s` on Core 0 (`nhlPollTask`) during `LIVE`/`CRIT` play and every `15 s` during intermission.
 - **Memory-Safe Stream Interruption**:
-  - Rather than downloading the full 100–350 KB JSON payload, `NhlClient::pollBoxscore()` reads `1 KB` chunks, preserves the first `3000` bytes in `headBlock` (`gameState`, `homeTeam`, `awayTeam`, `periodDescriptor`, `clock`), and maintains a `4096`-byte `rolling` tail for recent play formatting.
+  - Rather than downloading the full 100–350 KB JSON payload, `NhlClient` reads `1 KB` chunks, preserves the first `3000` bytes in `headBlock` (`gameState`, `homeTeam`, `awayTeam`, `situationCode`, `periodDescriptor`, `clock`), and maintains a `4096`-byte `rolling` tail for recent play formatting.
   - As soon as `],"rosterSpots":` appears in the stream, the HTTP socket is closed early (`http.end()`).
-- **Extracted Play Types (`formatPlayObject`)**: `goal`, `shot-on-goal`, `stoppage`, `penalty`, `faceoff`, `hit`, `blocked-shot`, `missed-shot`, `giveaway`, `takeaway`, `period-start`, and `period-end` (stored in a `6`-item `recentPlays` buffer for the Web Portal).
+- **Extracted Play Types & Sync History**: `goal`, `shot-on-goal`, `stoppage`, `penalty`, `faceoff`, `hit`, `blocked-shot`, `missed-shot`, `giveaway`, `takeaway`, `period-start`, and `period-end` (stored in a `6`-item `recentPlays` buffer plus up to `6` recent puck-drop/resume timestamps in `recentResumes[6]` for TV sync calibration).
+- **Feed-Lag, Disallowed Goal & Clock Compensation**:
+  - `NHL_Goal_Light.ino` subtracts Cloudflare `apiCacheAge` + learned `feed_lag_sec` (`0–25 s`, default `6 s`) from `broadcast_delay_sec` (`0–180 s`), supports one-tap `"I Just Saw the Goal on TV!"` calibration (`POST /api/sync-saw-goal`), and cancels any queued TV-delayed pending goal celebration if the score rolls back (disallowed goal).
 
 ---
 
@@ -70,9 +72,9 @@ stateDiagram-v2
 
 ---
 
-## 4. Reference: Decoding `situationCode` (Planned Power Play Support)
+## 4. Active in Firmware: Decoding `situationCode` (Power Play & Empty Net)
 
-In NHL API play-by-play and landing feeds, each event carries a 4-digit `situationCode` (`ABCD`) for future Power Play / Empty Net automation:
+In NHL API play-by-play and landing feeds, each live game carries a 4-digit `situationCode` (`ABCD`), actively decoded by `NhlClient.h` to trigger Power Play lights, sound, and LCD status:
 - $\mathbf{A}$ = Away Goalie (`1` = in net, `0` = pulled)
 - $\mathbf{B}$ = Away Skaters (`3–6`)
 - $\mathbf{C}$ = Home Skaters (`3–6`)
