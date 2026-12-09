@@ -478,9 +478,7 @@ public:
         snprintf(buf, sizeof(buf), "%02d:%02d", mins, secs);
         currentStatus.timeRemaining = String(buf);
       } else {
-        if (currentStatus.clockRunning) {
-          currentStatus.clockRunning = false;
-        }
+        // Hold at 00:00 until NHL API reports STOP or INT so a trailing 00:04(RUN) poll won't trigger a false puck drop
         break;
       }
     }
@@ -960,14 +958,14 @@ private:
         if (periodChanged) {
           currentStatus.secondsRemaining = sec;
           lastClockTick = millis();
-          if (emitPeriodEvent && currentStatus.period > 1) {
+          if (emitPeriodEvent && !initialSnapshot && oldPeriod > 0 && currentStatus.period > 1) {
             pendingEvents.periodStart = true;
           }
         } else if (interm) {
           if (!wasInterm || currentStatus.secondsRemaining == 0) {
             currentStatus.secondsRemaining = sec;
             lastClockTick = millis();
-            if (emitPeriodEvent && !wasInterm && currentStatus.period >= 1) {
+            if (emitPeriodEvent && !initialSnapshot && !wasInterm && currentStatus.period >= 1) {
               pendingEvents.periodStart = true;
             }
           } else if (sec < currentStatus.secondsRemaining && (currentStatus.secondsRemaining - sec > 3)) {
@@ -1205,6 +1203,11 @@ private:
     http.end();
     free(buf);
 
+    if (paused) {
+      free(rollingBuf);
+      return;
+    }
+
     if (headBlock.length() < 200) {
       free(rollingBuf);
       Serial.println("[NHL] Incomplete payload from play-by-play stream");
@@ -1319,6 +1322,7 @@ private:
     unsigned long streamStart = millis();
 
     while (http.connected() && headBlock.length() < 4096 && (millis() - streamStart < 5000)) {
+      if (paused) break;
       size_t avail = stream->available();
       if (avail > 0) {
         size_t toRead = (avail > sizeof(buf) - 1) ? sizeof(buf) - 1 : avail;
@@ -1333,7 +1337,7 @@ private:
     }
     http.end();
 
-    if (headBlock.length() < 150) {
+    if (paused || headBlock.length() < 150) {
       return;
     }
 

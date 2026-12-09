@@ -46,7 +46,9 @@ public:
   }
 
   String getText(uint32_t sinceSeq = 0) {
-    EventLogItem snapshot[MAX_EVENT_LOGS];
+    EventLogItem *snapshot = (EventLogItem*)malloc(MAX_EVENT_LOGS * sizeof(EventLogItem));
+    if (!snapshot) return String();
+
     int snapCount = 0;
     int start = 0;
 
@@ -73,29 +75,45 @@ public:
                (unsigned long)snapshot[i].seq);
       out += String(h) + String(snapshot[i].text) + "\n";
     }
+    free(snapshot);
     return out;
   }
 
   String getJsonSince(uint32_t sinceSeq, uint32_t &outLastSeq) {
-    EventLogItem snapshot[MAX_EVENT_LOGS];
-    int snapCount = 0;
-    int start = 0;
-
+    int matchCount = 0;
     portENTER_CRITICAL(&logMux);
-    snapCount = count;
-    start = (count < MAX_EVENT_LOGS) ? 0 : head;
     outLastSeq = (nextSeq > 1) ? (nextSeq - 1) : 0;
-    for (int i = 0; i < snapCount; i++) {
-      snapshot[i] = items[(start + i) % MAX_EVENT_LOGS];
+    int start = (count < MAX_EVENT_LOGS) ? 0 : head;
+    for (int i = 0; i < count; i++) {
+      if (items[(start + i) % MAX_EVENT_LOGS].seq > sinceSeq) matchCount++;
+    }
+    portEXIT_CRITICAL(&logMux);
+
+    if (matchCount == 0) {
+      return "[]";
+    }
+
+    int cap = min(matchCount + 4, MAX_EVENT_LOGS);
+    EventLogItem *snapshot = (EventLogItem*)malloc((size_t)cap * sizeof(EventLogItem));
+    if (!snapshot) {
+      return "[]";
+    }
+
+    int snapCount = 0;
+    portENTER_CRITICAL(&logMux);
+    outLastSeq = (nextSeq > 1) ? (nextSeq - 1) : 0;
+    start = (count < MAX_EVENT_LOGS) ? 0 : head;
+    for (int i = 0; i < count && snapCount < cap; i++) {
+      const EventLogItem &it = items[(start + i) % MAX_EVENT_LOGS];
+      if (it.seq > sinceSeq) {
+        snapshot[snapCount++] = it;
+      }
     }
     portEXIT_CRITICAL(&logMux);
 
     String out = "[";
-    bool first = true;
     for (int i = 0; i < snapCount; i++) {
-      if (snapshot[i].seq <= sinceSeq) continue;
-      if (!first) out += ",";
-      first = false;
+      if (i > 0) out += ",";
       out += "{\"seq\":" + String(snapshot[i].seq) + ",";
       out += "\"ms\":" + String(snapshot[i].ms) + ",";
       out += "\"epoch\":" + String(snapshot[i].epoch) + ",";
@@ -104,6 +122,7 @@ public:
       out += "\"}";
     }
     out += "]";
+    free(snapshot);
     return out;
   }
 

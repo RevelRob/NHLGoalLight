@@ -713,7 +713,7 @@ void loop() {
   // 5. Update NHL Game Clock ticker & GC9A01 Display
   nhl.tick();
   static unsigned long lastDispTickMs = 0;
-  if (now - lastDispTickMs >= 250UL) {
+  if (!otaProgress.inProgress && (now - lastDispTickMs >= 250UL)) {
     lastDispTickMs = now;
     GameStatus dGs;
     UpcomingGame dUp;
@@ -1120,6 +1120,8 @@ bool performCloudOta(const String &url) {
   otaProgress.success = false;
   otaProgress.failed = false;
   setOtaMessage("Connecting to firmware server...");
+  nhl.setPaused(true);
+  vTaskDelay(pdMS_TO_TICKS(250));
 
   Serial.printf("[Cloud-OTA] Connecting to: %s\n", url.c_str());
   WiFiClientSecure client;
@@ -2250,6 +2252,7 @@ void setupWebServer() {
     otaProgress.success = false;
     otaProgress.failed = false;
     setOtaMessage("Initiating cloud OTA...");
+    nhl.setPaused(true);
 
     server.send(200, "application/json", "{\"success\":true,\"message\":\"Cloud OTA started\"}");
 
