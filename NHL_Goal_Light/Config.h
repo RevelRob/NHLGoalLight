@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.33-beta"
+#define FIRMWARE_VERSION     "1.1.0.34-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -9,7 +9,7 @@
 // =====================================================
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV)
-  // ESP32-S3 Super Mini Default Pinout (Matches V3 Carrier PCB Rev 4.10)
+  // ESP32-S3 Super Mini Default Pinout (Matches V3 Carrier PCB Rev 4.12)
   #define PIN_STATUS_LED   8   // Built-in blue LED on Super Mini (active LOW)
   #define PIN_NEOPIXEL     4   // GPIO 4 -> NeoPixel DIN (via 330 ohm resistor R1)
   #define PIN_BUTTON       9   // GPIO 9 -> Tactile Switch to GND (INPUT_PULLUP)

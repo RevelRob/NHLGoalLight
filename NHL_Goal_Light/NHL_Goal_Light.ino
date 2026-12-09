@@ -35,6 +35,19 @@ ImprovSerial improv;
 SystemConfig config;
 unsigned long lastScanStartMs = 0;
 
+uint32_t cachedSketchBytes = 0;
+uint32_t cachedOtaSlotBytes = 0;
+void ensureFlashMetrics() {
+  if (cachedOtaSlotBytes == 0) {
+    cachedSketchBytes = ESP.getSketchSize();
+    cachedOtaSlotBytes = ESP.getFreeSketchSpace(); // Returns next OTA partition size (1310720 on default, 1966080 on min_spiffs)
+  }
+}
+const char* getPartitionSchemeName() {
+  ensureFlashMetrics();
+  return (cachedOtaSlotBytes >= 1800000UL) ? "min_spiffs" : "default";
+}
+
 const byte DNS_PORT = 53;
 bool isApMode = false;
 
@@ -582,6 +595,16 @@ void setup() {
   nhl.startBackgroundTask();
   xTaskCreatePinnedToCore(otaCheckWorkerTask, "otaCheckTask", 6144, NULL, 1, NULL, 0);
 
+  ensureFlashMetrics();
+  Serial.printf("[Flash] Sketch %lu KB / OTA slot %lu KB (%s)\n",
+                (unsigned long)(cachedSketchBytes / 1024UL),
+                (unsigned long)(cachedOtaSlotBytes / 1024UL),
+                getPartitionSchemeName());
+  eventLog.log("[Flash] Sketch %u KB / OTA slot %u KB (%s)",
+               (unsigned int)(cachedSketchBytes / 1024UL),
+               (unsigned int)(cachedOtaSlotBytes / 1024UL),
+               getPartitionSchemeName());
+
   eventLog.log("[BOOT] Ready v%s | Team %s | Delay %us",
                FIRMWARE_VERSION, config.primary_team, config.broadcast_delay_sec);
 }
@@ -1123,13 +1146,29 @@ bool performCloudOta(const String &url) {
     return false;
   }
 
+  ensureFlashMetrics();
+  if (cachedOtaSlotBytes > 0 && (uint32_t)contentLength > cachedOtaSlotBytes) {
+    otaProgress.failed = true;
+    otaProgress.inProgress = false;
+    setOtaMessage("Image exceeds 1.25MB slot - USB Web Flash once");
+    Serial.printf("[Cloud-OTA] Binary %d B exceeds OTA slot %lu B.\n", contentLength, (unsigned long)cachedOtaSlotBytes);
+    eventLog.log("[Cloud-OTA] Binary %d B exceeds %u B OTA slot — USB Web Flash once",
+                 contentLength, (unsigned int)cachedOtaSlotBytes);
+    http.end();
+    return false;
+  }
+
   otaProgress.totalBytes = contentLength;
   setOtaMessage("Flashing partition...");
   Serial.printf("[Cloud-OTA] Binary size: %d bytes. Flashing partition...\n", contentLength);
   if (!Update.begin(contentLength)) {
     otaProgress.failed = true;
     otaProgress.inProgress = false;
-    setOtaMessage("Not enough OTA partition space");
+    if (Update.getError() == UPDATE_ERROR_SPACE) {
+      setOtaMessage("Not enough OTA space - USB Web Flash once");
+    } else {
+      setOtaMessage("Not enough OTA partition space");
+    }
     Serial.println("[Cloud-OTA] Not enough space for OTA.");
     Update.printError(Serial);
     http.end();
@@ -1905,12 +1944,16 @@ void setupWebServer() {
       return (target > 0) ? (long)(target > now ? (target - now) : 0) : -1L;
     };
 
+    ensureFlashMetrics();
     String json = "{";
     json += "\"system\":{";
     json += "\"version\":\"" + String(FIRMWARE_VERSION) + "\",";
     json += "\"uptimeSec\":" + String(now / 1000UL) + ",";
     json += "\"freeHeap\":" + String(ESP.getFreeHeap()) + ",";
     json += "\"minFreeHeap\":" + String(ESP.getMinFreeHeap()) + ",";
+    json += "\"sketchBytes\":" + String(cachedSketchBytes) + ",";
+    json += "\"otaSlotBytes\":" + String(cachedOtaSlotBytes) + ",";
+    json += "\"partitionScheme\":\"" + String(getPartitionSchemeName()) + "\",";
     json += "\"connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
     json += "\"isApMode\":" + String(isApMode ? "true" : "false") + ",";
     json += "\"ssid\":\"" + jsonEscape(String(config.wifi_ssid)) + "\",";
@@ -2080,6 +2123,7 @@ void setupWebServer() {
 
     char hostSlug[33];
     generateHostname(config.device_name, hostSlug, sizeof(hostSlug));
+    ensureFlashMetrics();
     String json = "{";
     json += "\"system\":{";
     json += "\"connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
@@ -2089,6 +2133,9 @@ void setupWebServer() {
     json += "\"team\":\"" + jsonEscape(String(config.primary_team)) + "\",";
     json += "\"freeHeap\":" + String(ESP.getFreeHeap()) + ",";
     json += "\"minFreeHeap\":" + String(ESP.getMinFreeHeap()) + ",";
+    json += "\"sketchBytes\":" + String(cachedSketchBytes) + ",";
+    json += "\"otaSlotBytes\":" + String(cachedOtaSlotBytes) + ",";
+    json += "\"partitionScheme\":\"" + String(getPartitionSchemeName()) + "\",";
     json += "\"uptimeSec\":" + String(millis() / 1000UL) + ",";
     json += "\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0) + ",";
     json += "\"ip\":\"" + String(isApMode ? "192.168.4.1" : WiFi.localIP().toString()) + "\",";
@@ -2118,7 +2165,11 @@ void setupWebServer() {
   server.on("/api/update", HTTP_POST, []() {
     server.sendHeader("Connection", "close");
     if (Update.hasError()) {
-      server.send(500, "application/json", "{\"success\":false,\"error\":\"OTA flashing failed. Ensure you selected firmware.bin, not merged.bin.\"}");
+      if (Update.getError() == UPDATE_ERROR_SPACE) {
+        server.send(500, "application/json", "{\"success\":false,\"error\":\"Firmware too large for 1.25 MB partition. Do a 1-time USB flash via the Web Flasher to upgrade to 1.9 MB Dual-OTA.\"}");
+      } else {
+        server.send(500, "application/json", "{\"success\":false,\"error\":\"OTA flashing failed. Ensure you selected firmware.bin, not merged.bin.\"}");
+      }
       return;
     }
     server.send(200, "application/json", "{\"success\":true}");

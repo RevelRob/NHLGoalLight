@@ -18,11 +18,11 @@ A customizable, 3D-printed caged hockey goal light powered by an **ESP32-S3 Supe
 
 Traditional novelty goal lights rely on proprietary companion apps, paid subscriptions, or fragile cloud relays that break when servers shut down.
 
-This project is a standalone, self-contained IoT device (`v1.1.0.33-beta`) that communicates directly with the NHL Web API (`https://api-web.nhle.com/v1`). It combines:
+This project is a standalone, self-contained IoT device (`v1.1.0.34-beta`) that communicates directly with the NHL Web API (`https://api-web.nhle.com/v1`). It combines:
 1. **V3 Lift-Off Physical Design**: Support-free 3D-printed stationary pedestal (`02_V3`) and twist-lock lift-off upper beacon (`01_V3`) topped with a Fresnel or smooth diffuser dome (`03`/`04`) and click-lock industrial cage (`05`–`09`), with either a live **`GC9A01` 1.28" 240×240 round SPI LCD** (`DisplayEngine.h`) or hockey medallions (`19`–`19C`).
 2. **Dynamic Lighting**: `WS2812B` addressable RGB LEDs across 5 physical geometries (`Ring`, `4 Parallel Strips`, `Center Rod Spiral`, `Ring + 4 Strips`, `Ring + Spiral`) with 71 FPS Rotating Halogen Beacon profiles, Classic Stadium Red vs. channel-lifted Team Colours mode, 9 ambient idle modes, 17 per-animation speed controls, and optional **WLED UDP (`DNRGB`)** mirroring.
 3. **I2S Audio**: Integrated `MAX98357A` I2S Class-D amplifier driven by a Core 0 real-time harmonic synthesizer (goal horn, arena buzzer, charge/victory fanfare, opponent warning, frequency sweep, and live volume feedback chirp), with Carrier PCB support for an optional 3.3V-direct `Mini MicroSD` SPI module.
-4. **Autonomous Game Polling**: Dual-core adaptive polling engine inspired by [hockeygamebot](../References/hockeygamebot/hgb_bot/loop.py) with live `/play-by-play` streaming, `/landing` fallback, `situationCode` Power Play tracking, disallowed-goal rollback, and a 0–180s TV broadcast delay buffer with learned API feed-lag compensation.
+4. **Autonomous Game Polling**: Dual-core adaptive polling engine (inspired by `hockeygamebot`) with live `/play-by-play` streaming, `/landing` fallback, `situationCode` Power Play tracking, disallowed-goal rollback, and a 0–180s TV broadcast delay buffer with learned API feed-lag compensation.
 5. **Embedded Web Configuration Portal & USB Provisioning**: Mobile-friendly PWA hosted on port `80` via dynamic mDNS (`goallight-<mac>.local` or custom name slug), paired with a **Developer & Diagnostics** view (`#tab-dev`), **Hardware Bench Test Studio**, live `/api/telemetry` terminal streaming (`scripts/watch_live.py`), **Improv Wi-Fi Serial** over USB, and persistent Stable/Beta GitHub Cloud OTA updates.
 
 ---
@@ -59,9 +59,9 @@ This project is a standalone, self-contained IoT device (`v1.1.0.33-beta`) that 
 | [EVENT_MATRIX.md](EVENT_MATRIX.md) | In-game events, 71 FPS LED patterns, I2S audio tracks, `GC9A01` screens, and granular muting |
 | [WEB_INTERFACE_SPEC.md](WEB_INTERFACE_SPEC.md) | 5-tab Web Portal + `#tab-dev` Diagnostics layout, REST API endpoints, and 32-team colors |
 | [REMOTE_ASSETS_SYNC.md](REMOTE_ASSETS_SYNC.md) | Planned GitHub asset repo sync for team horns (`.mp3`) and display graphics (`.bin`) |
-| [STORAGE_EXPANSION_GUIDE.md](STORAGE_EXPANSION_GUIDE.md) | 3.3V-direct Mini MicroSD SPI module (`U3`) and `min_spiffs` 1.9 MB OTA flash partitioning notes |
+| [STORAGE_EXPANSION_GUIDE.md](STORAGE_EXPANSION_GUIDE.md) | 3.3V-direct Mini MicroSD SPI module (`U3`) and active `min_spiffs` 1.9 MB Dual-OTA flash layout |
 | [WEB_FLASHER_GUIDE.md](WEB_FLASHER_GUIDE.md) | Browser Web Flasher (Stable & Beta + Improv Wi-Fi) and `flash_device.sh` CLI flashing |
-| [ROADMAP.md](ROADMAP.md) | Completed milestones and upcoming phases (`min_spiffs` OTA expansion, MicroSD MP3, HA MQTT, ESP-NOW) |
+| [ROADMAP.md](ROADMAP.md) | Completed milestones (`min_spiffs` 1.9 MB OTA) and upcoming phases (MicroSD MP3, HA MQTT, ESP-NOW) |
 
 ### Hardware, PCB & 3D Printing Docs (Sibling Folders)
 
@@ -77,7 +77,7 @@ This project is a standalone, self-contained IoT device (`v1.1.0.33-beta`) that 
 
 ```mermaid
 flowchart TD
-    subgraph ESP32 ["ESP32-S3 SuperMini Firmware (v1.1.0.33-beta)"]
+    subgraph ESP32 ["ESP32-S3 SuperMini Firmware (v1.1.0.34-beta • min_spiffs 1.9 MB OTA)"]
         WiFiMgr["Wi-Fi / mDNS / Captive DNS"]
         Improv["ImprovSerial (115200 USB Wi-Fi)"]
         WebServer["WebServer Port 80 + REST API & #tab-dev"]

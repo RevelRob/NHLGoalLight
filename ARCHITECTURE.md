@@ -113,8 +113,6 @@ stateDiagram-v2
 | **OPPONENT_GOAL** | `3 sec` | Amber or Red flash (`3000 ms`) | `TRACK_OPPONENT_BUZZ` (toggleable) | Only if `alert_opponent_goal` enabled |
 | **STATE_FINAL** | `30 min` | `LED_VICTORY_RAINBOW` / Beacon / Strobe (`20 s`) on win | `TRACK_WIN_FANFARE` (`15000 ms`) on win | Waits for `broadcast_delay_sec` before ending `LIVE` |
 
-*(Inspired by adaptive schedule/polling concepts from [hockeygamebot/hgb_bot/loop.py](../References/hockeygamebot/hgb_bot/loop.py).)*
-
 ---
 
 ## 4. TV Broadcast Delay, Feed Lag & Score Safeguards

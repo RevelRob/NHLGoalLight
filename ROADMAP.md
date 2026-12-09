@@ -54,9 +54,9 @@ V3 hardware (`01_V3` bezel + `22_GC9A01_Rear_Retainer_Clip` + `J_LCD` 1-to-1 `1�
 
 - [x] **Zero-Dependency Native `GC9A01` 40 MHz SPI Driver (`DisplayEngine.h`)**:
   - Live game scoreboard, Goal / Opponent Goal / Power Play / Period End / Intermission / Win splash overlays, software RGB565 dimming (`20–255`), `0°/90°/180°/270°` rotation, **Mirror Display** toggle for alternate 7-pin panels, `DISPOFF+SLPIN` sleep, and **Hardware Bench Test Studio** (`Color Bars`, `Scoreboard`, `Goal Splash`, `Alignment`).
-- [ ] **Flash Partition Expansion (`min_spiffs` 1.9 MB × 2 OTA Slots) *(High Priority Next Step)***:
-  - Current `v1.1.0.33-beta` binary is `1,291,355 / 1,310,720 bytes` (`98%` of the default `1.25 MB` app partition, `~19.4 KB` free).
-  - Switch `4 MB` builds to **`min_spiffs`** (`1.9 MB` app0 / `1.9 MB` app1 — **`+650 KB` headroom**) via one-time USB Web Flasher reinstall before promoting **`v1.2.0` Stable**, unlocking space for audio & display assets.
+- [x] **Flash Partition Expansion (`min_spiffs` 1.9 MB × 2 OTA Slots)**:
+  - Migrated `4 MB` builds in `v1.1.0.34-beta` to **`min_spiffs`** (`1,966,080` bytes / `1.9 MB` × 2 OTA slots, keeping NVS untouched at `0x9000`) — `1,293,603 / 1,966,080 bytes` (**`65%`**, **`~656.7 KB` free**), plus runtime flash/partition telemetry in System & `#tab-dev` and OTA partition size guards.
+  - Existing boards upgrading from the legacy `1.25 MB` layout only need a one-time USB Web Flasher update (leaving "Erase device" unchecked preserves Wi-Fi & settings).
 - [ ] **MicroSD MP3 / WAV Playback & Team Graphics (`U3` `GPIO 10–13`)**:
   - Stream team-specific `.mp3`/`.wav` goal horns and 16-bit RGB565 team logos (`logo_240.bin`) from the V3 3.3V-direct Mini MicroSD module (`ENABLE_MICROSD_MODULE 1`), plus GitHub remote asset sync ([REMOTE_ASSETS_SYNC.md](REMOTE_ASSETS_SYNC.md)).
 - [ ] **Pre-Game Notification, Night Mode & Multi-Team**:
@@ -67,7 +67,7 @@ V3 hardware (`01_V3` bezel + `22_GC9A01_Rear_Retainer_Clip` + `J_LCD` 1-to-1 `1�
 ## 📍 Phase 4: CI/CD, Home Assistant & ESP-NOW Multi-Light Sync 📡
 
 - [x] **Automated GitHub Actions Firmware Builds**: [`.github/workflows/release.yml`](.github/workflows/release.yml) compiles `NHL_Goal_Light.ino`, publishes `firmware.bin` + `merged.bin` to GitHub Releases, and updates `docs/` manifests on `v*` tags.
-- [ ] **Home Assistant MQTT Integration**: MQTT auto-discovery (`light`, `sensor`, `button`, `select`) once partition headroom (`min_spiffs`) is expanded.
+- [ ] **Home Assistant MQTT Integration**: MQTT auto-discovery (`light`, `sensor`, `button`, `select`) now enabled by the `min_spiffs` partition headroom.
 - [ ] **ESP-NOW Wireless Mesh (Master & Satellite Beacons)**:
   - Sub-5 ms peer-to-peer ESP-NOW broadcast from a Master Goal Light (running NHL polling + TV delay buffer) to Satellite units in other rooms, with independent satellite volume/brightness/celebration profiles.
 

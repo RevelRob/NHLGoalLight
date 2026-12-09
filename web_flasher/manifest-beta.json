@@ -1,6 +1,6 @@
 {
   "name": "NHL Goal Light (Beta)",
-  "version": "1.1.0.33-beta",
+  "version": "1.1.0.34-beta",
   "home_assistant_domain": "esphome",
   "new_install_prompt_erase": true,
   "builds": [

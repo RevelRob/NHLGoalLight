@@ -845,6 +845,7 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
         <span style="font-size:0.85rem; color:var(--text-muted)">Current Version: <strong id="curVer" style="color:var(--text)">Loading...</strong></span>
         <button type="button" id="btnCheckUpdate" style="flex:none; padding:7px 12px; font-size:0.8rem;">🔍 Check Now</button>
       </div>
+      <div id="flashPartitionInfo" style="display:none; font-size:0.78rem; padding:8px 10px; border-radius:8px; margin-bottom:10px; line-height:1.4;"></div>
       <div class="form-group">
         <label for="otaChannelSelect">Update Channel</label>
         <select id="otaChannelSelect">
@@ -965,6 +966,8 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
         <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">FREE / MIN HEAP</div><strong id="devHeapStats">--</strong></div>
         <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">IP &amp; SIGNAL</div><strong id="devNetStats">--</strong></div>
         <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">LED GEOMETRY</div><strong id="devLedGeom">--</strong></div>
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">FLASH / OTA SLOT</div><strong id="devFlashStats">--</strong></div>
+        <div style="background:#11141a; padding:9px; border-radius:8px; border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:0.68rem;">OTA HEADROOM</div><strong id="devFlashFree">--</strong></div>
       </div>
       <div class="btn-row">
         <button type="button" onclick="btnCheckUpdate.click(); switchTab('system');">🔍 Check GitHub Updates</button>
@@ -1674,6 +1677,7 @@ function updateDevTelemetryUI(t) {
   setTxt('devNetStats', `${sys.ip || '--'} (${sys.rssi || 0} dBm)`);
   const lNames = ['Ring', '4 Strips', 'Spiral', 'Ring+4Strips', 'Ring+Spiral'];
   setTxt('devLedGeom', `${lNames[sys.ledLayout] || 'LED'} (${sys.numLeds || 0} px)`);
+  renderFlashPartitionUI(sys);
 
   if (Array.isArray(t.logs) && t.logs.length > 0) {
     const box = document.getElementById('devLogBox');
@@ -2950,6 +2954,7 @@ function refreshStatus() {
     if (s.system) {
       if (s.system.version) document.getElementById('curVer').textContent = 'v' + s.system.version;
       if (s.system.freeHeap) document.getElementById('diagHeap').textContent = `${Math.round(s.system.freeHeap / 1024)} KB`;
+      renderFlashPartitionUI(s.system);
       document.getElementById('diagIp').textContent = s.system.ip || window.location.hostname;
       const rssiEl = document.getElementById('diagRssi');
       if (rssiEl) rssiEl.textContent = s.system.rssi ? `${s.system.rssi} dBm` : (s.system.isApMode ? 'AP Mode' : '--');
@@ -3263,6 +3268,36 @@ function renderUpdatePrompt(latestTag, assetUrl, htmlUrl, isBeta, notesHtml, isR
       }).catch(err => { cloudOtaPolling = false; alert('Cloud OTA error: ' + err); });
     };
   }
+}
+
+function renderFlashPartitionUI(sys) {
+  if (!sys || !sys.otaSlotBytes) return;
+  const sketchKb = Math.round((sys.sketchBytes || 0) / 1024);
+  const slotKb = Math.round((sys.otaSlotBytes || 0) / 1024);
+  const pct = slotKb > 0 ? Math.round((sys.sketchBytes / sys.otaSlotBytes) * 100) : 0;
+  const freeKb = Math.max(0, slotKb - sketchKb);
+  const isMinSpiffs = (sys.otaSlotBytes || 0) >= 1800000;
+  const scheme = sys.partitionScheme || (isMinSpiffs ? 'min_spiffs' : 'default');
+
+  const fpEl = document.getElementById('flashPartitionInfo');
+  if (fpEl && slotKb > 0) {
+    fpEl.style.display = 'block';
+    if (isMinSpiffs) {
+      fpEl.style.background = 'rgba(46,160,67,0.12)';
+      fpEl.style.border = '1px solid rgba(46,160,67,0.35)';
+      fpEl.style.color = '#c9d1d9';
+      fpEl.innerHTML = `💾 Flash Layout: <strong>1.9 MB Dual-OTA (${scheme})</strong> • ${sketchKb} / ${slotKb} KB (${pct}% used, ${freeKb} KB free)`;
+    } else {
+      fpEl.style.background = 'rgba(210,153,34,0.14)';
+      fpEl.style.border = '1px solid rgba(210,153,34,0.45)';
+      fpEl.style.color = '#e3b341';
+      fpEl.innerHTML = `⚠️ Legacy <strong>1.25 MB</strong> Partition (${pct}% full) — Do a 1-time USB flash via the <a href="https://revelrob.github.io/NHLGoalLight/flasher/?channel=beta" target="_blank" style="color:#58a6ff; font-weight:700;">Web Flasher</a> (leave Erase unchecked to keep settings) to unlock +655 KB for upcoming v1.2+ updates.`;
+    }
+  }
+  const stEl = document.getElementById('devFlashStats');
+  if (stEl) stEl.textContent = `${sketchKb} / ${slotKb} KB (${scheme})`;
+  const frEl = document.getElementById('devFlashFree');
+  if (frEl) frEl.textContent = `${freeKb} KB free (${pct}% used)`;
 }
 
 function renderOtaUpdateState(ota, curVer) {

@@ -1,4 +1,4 @@
-# Storage Expansion & 4MB Partition Roadmap (`Rev 4.12` / `v1.1.0.33-beta`)
+# Storage Expansion & 4MB Partition Roadmap (`Rev 4.12` / `v1.1.0.34-beta`)
 
 This guide covers storage expansion on **Revel NHL Goal Light V3** for custom team goal horns, sirens, victory fanfares, round display graphics, and `4MB` ESP32-S3 SuperMini OTA partition sizing.
 
@@ -6,10 +6,10 @@ This guide covers storage expansion on **Revel NHL Goal Light V3** for custom te
 
 ## 1. Storage Comparison Overview
 
-| Method | Usable Capacity | Remote Wi-Fi Downloads? | Extra Hardware Needed | Status in `v1.1.0.33-beta` |
+| Method | Usable Capacity | Remote Wi-Fi Downloads? | Extra Hardware Needed | Status in `v1.1.0.34-beta` |
 | :--- | :--- | :--- | :--- | :--- |
 | **Built-In I2S Harmonic Synth** *(Default)* | 0 bytes external | N/A (Synthesized real-time) | None (`MAX98357A` only) | **Active** (`ENABLE_MICROSD_MODULE 0`) |
-| **Mini MicroSD SPI Module (`U3`)** *(V3 PCB)* | **4 GB – 32 GB** (`FAT32`) | **Planned** (ESP32 writes to SD over Wi-Fi) | `1×6` **3.3V-direct** Mini MicroSD module + card | **Hardware wired & `SD.begin()` supported**; MP3/WAV & logo `.bin` streaming queued behind `min_spiffs` |
+| **Mini MicroSD SPI Module (`U3`)** *(V3 PCB)* | **4 GB – 32 GB** (`FAT32`) | **Planned** (ESP32 writes to SD over Wi-Fi) | `1×6` **3.3V-direct** Mini MicroSD module + card | **Hardware wired & `SD.begin()` supported**; MP3/WAV & logo `.bin` streaming unlocked by `min_spiffs` |
 | **ESP32-S3 16MB Flash (`LittleFS`)** | **10 MB – 12 MB** | **Planned** | 16MB Flash ESP32-S3 variant | Planned (standard SuperMini `S3FH4R2` is 4MB Flash) |
 
 ---
@@ -18,10 +18,10 @@ This guide covers storage expansion on **Revel NHL Goal Light V3** for custom te
 
 Standard **ESP32-S3 SuperMini (`S3FH4R2`)** modules ship with **`4 MB`** of flash memory partitioned across two Over-the-Air (OTA) slots:
 
-| Partition Scheme | App Slot Size (`ota_0` / `ota_1`) | `v1.1.0.33-beta` Usage | Notes |
+| Partition Scheme | App Slot Size (`ota_0` / `ota_1`) | `v1.1.0.34-beta` Usage | Notes |
 | :--- | :---: | :---: | :--- |
-| **`default` (`4M`)** *(Current)* | `1,310,720 B` (`1.25 MB`) × 2 | **`1,291,355 B` (`98%`, `~19.4 KB` free)** | Preserves existing SPIFFS space; fits native `GC9A01` + Bench Studio + Improv USB |
-| **`min_spiffs` (`4M`)** *(Next Milestone)* | `1,966,080 B` (`1.9 MB`) × 2 | `~65%` (**`+655 KB` headroom**) | Planned via **one-time USB Web Flasher reinstall** before `v1.2.0` Stable to unlock MicroSD MP3/asset support & Home Assistant MQTT |
+| **`default` (`4M`)** *(Legacy ≤ `v1.1.0.33-beta`)* | `1,310,720 B` (`1.25 MB`) × 2 | `~98.7%` (`~16.7 KB` free) | Legacy ceiling; Web Portal System tab warns users to run a 1-time USB Web Flash (NVS preserved) |
+| **`min_spiffs` (`4M`)** *(Active `v1.1.0.34-beta+`)* | `1,966,080 B` (`1.9 MB`) × 2 | **`1,293,603 B` (`65%`, `672,477 B` / `~656.7 KB` free)** | Preserves `nvs` (`0x9000`); unlocks MicroSD MP3/asset support & Home Assistant MQTT before `v1.2.0` Stable |
 
 ---
 
