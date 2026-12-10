@@ -76,13 +76,18 @@ private:
   WiFiUDP wledUdp;
   bool wledEnabled;
   bool wledEventsOnly;
-  char wledHost[40];
+  static constexpr uint8_t MAX_WLED_TARGETS = 4;
+  char wledHostRaw[128];
+  char wledHosts[MAX_WLED_TARGETS][40];
   uint16_t wledLeds;
-  IPAddress wledIp;
-  bool wledIpValid;
-  unsigned long lastWledResolveMs;
+  IPAddress wledIps[MAX_WLED_TARGETS];
+  bool wledIpValid[MAX_WLED_TARGETS];
+  unsigned long wledLastResolveMs[MAX_WLED_TARGETS];
+  uint8_t wledTargetCount;
   unsigned long lastWledSendMs;
   uint8_t wledBuf[4 + MAX_TOTAL_LEDS * 3];
+  uint8_t candleCur[MAX_TOTAL_LEDS];
+  uint8_t candleTgt[MAX_TOTAL_LEDS];
   LedCoord coords[MAX_TOTAL_LEDS];
 
   static inline float wrap01(float x) {
@@ -254,10 +259,18 @@ public:
                 wledEnabled(false),
                 wledEventsOnly(true),
                 wledLeds(60),
-                wledIpValid(false),
-                lastWledResolveMs(0),
+                wledTargetCount(0),
                 lastWledSendMs(0) {
-    wledHost[0] = '\0';
+    wledHostRaw[0] = '\0';
+    for (uint8_t t = 0; t < MAX_WLED_TARGETS; t++) {
+      wledHosts[t][0] = '\0';
+      wledIpValid[t] = false;
+      wledLastResolveMs[t] = 0;
+    }
+    for (uint16_t i = 0; i < MAX_TOTAL_LEDS; i++) {
+      candleCur[i] = 128;
+      candleTgt[i] = 128;
+    }
     for (int i = 0; i < ANIM_SPEED_COUNT; i++) {
       animSpeed[i] = 100;
     }
@@ -286,11 +299,10 @@ public:
     wledEnabled = cfg.wled_enabled;
     wledEventsOnly = cfg.wled_events_only;
     wledLeds = (cfg.wled_leds >= 1 && cfg.wled_leds <= MAX_TOTAL_LEDS) ? cfg.wled_leds : 60;
-    if (strncmp(wledHost, cfg.wled_host, sizeof(wledHost)) != 0) {
-      strncpy(wledHost, cfg.wled_host, sizeof(wledHost) - 1);
-      wledHost[sizeof(wledHost) - 1] = '\0';
-      wledIpValid = false;
-      lastWledResolveMs = 0;
+    if (strncmp(wledHostRaw, cfg.wled_host, sizeof(wledHostRaw)) != 0) {
+      strncpy(wledHostRaw, cfg.wled_host, sizeof(wledHostRaw) - 1);
+      wledHostRaw[sizeof(wledHostRaw) - 1] = '\0';
+      parseWledTargets(wledHostRaw);
     }
     setBrightness(cfg.brightness);
     rebuildMap(cfg);
@@ -556,23 +568,40 @@ private:
            currentMode == LED_INTERMISSION;
   }
 
+  void parseWledTargets(const char *raw) {
+    wledTargetCount = 0;
+    for (uint8_t t = 0; t < MAX_WLED_TARGETS; t++) {
+      wledHosts[t][0] = '\0';
+      wledIpValid[t] = false;
+      wledLastResolveMs[t] = 0;
+    }
+    if (!raw || raw[0] == '\0') return;
+    size_t i = 0;
+    while (raw[i] != '\0' && wledTargetCount < MAX_WLED_TARGETS) {
+      while (raw[i] == ',' || raw[i] == ';' || raw[i] == ' ' || raw[i] == '\t') i++;
+      if (raw[i] == '\0') break;
+      char token[40];
+      size_t len = 0;
+      while (raw[i] != '\0' && raw[i] != ',' && raw[i] != ';' && raw[i] != ' ' && raw[i] != '\t') {
+        if (len < sizeof(token) - 1) token[len++] = raw[i];
+        i++;
+      }
+      token[len] = '\0';
+      if (len > 0) {
+        strncpy(wledHosts[wledTargetCount], token, sizeof(wledHosts[wledTargetCount]) - 1);
+        wledHosts[wledTargetCount][sizeof(wledHosts[wledTargetCount]) - 1] = '\0';
+        wledTargetCount++;
+      }
+    }
+  }
+
   void syncWledFrame(unsigned long now) {
-    if (!wledEnabled || wledHost[0] == '\0' || gameMuted ||
+    if (!wledEnabled || wledTargetCount == 0 || gameMuted ||
         currentMode == LED_OFF || currentMode == LED_AP_CONFIG || currentMode == LED_ALIGN_TEST) {
       return;
     }
     if (wledEventsOnly && !isEventMode()) return;
-    if (WiFi.status() != WL_CONNECTED || (now - lastWledSendMs < 40)) return;
-
-    if (!wledIpValid) {
-      if (wledIp.fromString(wledHost)) {
-        wledIpValid = true;
-      } else if (lastWledResolveMs == 0 || (now - lastWledResolveMs >= 60000UL)) {
-        lastWledResolveMs = now;
-        wledIpValid = (WiFi.hostByName(wledHost, wledIp) == 1);
-      }
-      if (!wledIpValid) return;
-    }
+    if (WiFi.status() != WL_CONNECTED || (now - lastWledSendMs < 20)) return; // 50 FPS multi-target DNRGB
 
     uint16_t count = (wledLeds >= 1 && wledLeds <= MAX_TOTAL_LEDS) ? wledLeds : 60;
     wledBuf[0] = 4; // WLED DNRGB protocol
@@ -588,9 +617,27 @@ private:
       wledBuf[off + 1] = (uint8_t)((c >> 8) & 0xFF);
       wledBuf[off + 2] = (uint8_t)(c & 0xFF);
     }
-    if (wledUdp.beginPacket(wledIp, 21324)) {
-      wledUdp.write(wledBuf, 4 + (size_t)count * 3);
-      wledUdp.endPacket();
+
+    size_t pktLen = 4 + (size_t)count * 3;
+    bool sentAny = false;
+    for (uint8_t t = 0; t < wledTargetCount; t++) {
+      if (wledHosts[t][0] == '\0') continue;
+      if (!wledIpValid[t]) {
+        if (wledIps[t].fromString(wledHosts[t])) {
+          wledIpValid[t] = true;
+        } else if (wledLastResolveMs[t] == 0 || (now - wledLastResolveMs[t] >= 60000UL)) {
+          wledLastResolveMs[t] = now;
+          wledIpValid[t] = (WiFi.hostByName(wledHosts[t], wledIps[t]) == 1);
+        }
+        if (!wledIpValid[t]) continue;
+      }
+      if (wledUdp.beginPacket(wledIps[t], 21324)) {
+        wledUdp.write(wledBuf, pktLen);
+        wledUdp.endPacket();
+        sentAny = true;
+      }
+    }
+    if (sentAny) {
       lastWledSendMs = now;
     }
   }
@@ -690,9 +737,9 @@ private:
     strip.show();
   }
 
-  // 2. High-Speed Arena Strobe
+  // 2. High-Speed Arena Strobe (~71 FPS)
   void renderArenaStrobe(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     uint32_t step = (uint32_t)(getScaledMs(now, SPD_GOAL_STROBE) / 45.0f) % 24;
@@ -719,14 +766,15 @@ private:
     strip.show();
   }
 
-  // 3. Team Colour Breathe (Celebration)
+  // 3. Team Colour Breathe (Celebration, ~71 FPS perceptual gamma)
   void renderCelebrationBreathe(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float scaledMs = getScaledMs(now, SPD_GOAL_BREATHE);
-    float val = (expf(sinf((scaledMs / 350.0f) * PI)) - 0.36787944f) * 108.0f;
-    uint8_t factor = (uint8_t)constrain(val, 20.0f, 255.0f);
+    float s = 0.5f + 0.5f * sinf((scaledMs / 350.0f) * PI);
+    float gammaVal = 0.08f + 0.92f * powf(s, 2.2f);
+    uint8_t factor = (uint8_t)constrain(gammaVal * 255.0f, 16.0f, 255.0f);
 
     uint8_t r = (goalR() * factor) / 255;
     uint8_t g = (goalG() * factor) / 255;
@@ -737,9 +785,9 @@ private:
     strip.show();
   }
 
-  // 4. Dual Siren Flasher: Left half (goal color) vs Right half (white) wig-wag
+  // 4. Dual Siren Flasher (~71 FPS)
   void renderDualSiren(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     strip.clear();
@@ -761,20 +809,20 @@ private:
     strip.show();
   }
 
-  // 5. Heartbeat Pulse
+  // 5. Heartbeat Pulse (~71 FPS gamma-corrected)
   void renderHeartbeat(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float cycleTime = fmodf(getScaledMs(now, SPD_GOAL_HEARTBEAT), 900.0f);
-    float intensity = 0.05f;
+    float intensity = 0.0f;
     if (cycleTime < 180.0f) {
-      intensity = sinf((cycleTime / 180.0f) * PI);
+      intensity = powf(sinf((cycleTime / 180.0f) * PI), 2.0f);
     } else if (cycleTime >= 240.0f && cycleTime < 420.0f) {
-      intensity = sinf(((cycleTime - 240.0f) / 180.0f) * PI);
+      intensity = powf(sinf(((cycleTime - 240.0f) / 180.0f) * PI), 2.0f);
     }
 
-    uint8_t factor = (uint8_t)constrain(intensity * 255.0f, 12.0f, 255.0f);
+    uint8_t factor = (uint8_t)constrain(12.0f + intensity * 243.0f, 12.0f, 255.0f);
     uint8_t r = (goalR() * factor) / 255;
     uint8_t g = (goalG() * factor) / 255;
     uint8_t b = (goalB() * factor) / 255;
@@ -785,7 +833,7 @@ private:
   }
 
   void renderOpponentFlash(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     bool on = (((uint32_t)(getScaledMs(now, SPD_OPPONENT) / 140.0f)) % 2) == 0;
@@ -799,30 +847,34 @@ private:
   }
 
   void renderPowerPlay(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float phase = wrap01(getScaledMs(now, SPD_POWERPLAY) / 1080.0f);
     float leadAngle = phase;
     float waveHeight = phase;
+    float baseR = priR * 0.28f, baseG = priG * 0.28f, baseB = priB * 0.28f;
 
     for (uint16_t i = 0; i < numLeds; i++) {
-      bool goldHit = (circDist(coords[i].angle, leadAngle) < 0.09f);
-      if (coords[i].zone == 1 && fabsf(coords[i].height - waveHeight) < 0.14f) {
-        goldHit = true;
+      float dAng = circDist(coords[i].angle, leadAngle);
+      float wAng = (dAng < 0.20f) ? (0.5f * (1.0f + cosf(PI * (dAng / 0.20f)))) : 0.0f;
+      float wH = 0.0f;
+      if (coords[i].zone == 1) {
+        float dh = fabsf(coords[i].height - waveHeight);
+        if (dh < 0.24f) wH = 0.5f * (1.0f + cosf(PI * (dh / 0.24f)));
       }
-      if (goldHit) {
-        strip.setPixelColor(coords[i].physIdx, strip.Color(255, 180, 0));
-      } else {
-        strip.setPixelColor(coords[i].physIdx, strip.Color(priR / 3, priG / 3, priB / 3));
-      }
+      float k = powf(fmaxf(wAng, wH), 1.8f);
+      uint8_t r = (uint8_t)constrain(baseR + (255.0f - baseR) * k, 0.0f, 255.0f);
+      uint8_t g = (uint8_t)constrain(baseG + (185.0f - baseG) * k, 0.0f, 255.0f);
+      uint8_t b = (uint8_t)constrain(baseB * (1.0f - k), 0.0f, 255.0f);
+      strip.setPixelColor(coords[i].physIdx, strip.Color(r, g, b));
     }
     strip.show();
   }
 
-  // Dedicated Period Buzzer Alert: Crisp alternating Classic Red & White strobe
+  // Dedicated Period Buzzer Alert (~71 FPS)
   void renderPeriodBuzzer(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     uint32_t step = (uint32_t)(getScaledMs(now, SPD_BUZZER) / 55.0f) % 12;
@@ -837,14 +889,14 @@ private:
     strip.show();
   }
 
-  // AP Setup Mode: Gentle warm amber breath on physical pixel 0
+  // AP Setup Mode: Gentle warm amber breath on physical pixel 0 (~71 FPS)
   void renderApBeacon(unsigned long now) {
-    if (now - lastFrameTime < 30) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     strip.clear();
-    float val = (expf(sinf(((float)(now - modeStartTime) / 2500.0f) * PI)) - 0.36787944f) * 108.0f;
-    uint8_t factor = (uint8_t)constrain(val, 6.0f, 180.0f);
+    float s = 0.5f + 0.5f * sinf(((float)(now - modeStartTime) / 2500.0f) * PI);
+    uint8_t factor = (uint8_t)constrain(6.0f + 174.0f * powf(s, 2.2f), 6.0f, 180.0f);
 
     uint8_t r = (255 * factor) / 255;
     uint8_t g = (120 * factor) / 255;
@@ -852,14 +904,14 @@ private:
     strip.show();
   }
 
-  // Live Intermission Glow: Calm relaxed team + cool ice cyan blend
+  // Live Intermission Glow: Calm relaxed team + cool ice cyan blend (~71 FPS gamma)
   void renderIntermission(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float scaledMs = getScaledMs(now, SPD_INTERMISSION);
-    float val = (expf(sinf((scaledMs / 3200.0f) * PI)) - 0.36787944f) * 108.0f;
-    uint8_t factor = (uint8_t)constrain(val, 14.0f, 175.0f);
+    float s = 0.5f + 0.5f * sinf((scaledMs / 3200.0f) * PI);
+    uint8_t factor = (uint8_t)constrain(14.0f + 161.0f * powf(s, 2.2f), 14.0f, 175.0f);
 
     // Blend 65% lifted team primary + 35% cool ice cyan (30, 170, 220)
     uint8_t baseR = (uint8_t)((priR * 65 + 30 * 35) / 100);
@@ -876,12 +928,12 @@ private:
   }
 
   void renderBreathe(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float scaledMs = getScaledMs(now, SPD_IDLE_BREATHE);
-    float val = (expf(sinf((scaledMs / 2200.0f) * PI)) - 0.36787944f) * 108.0f;
-    uint8_t factor = (uint8_t)constrain(val, 10.0f, 255.0f);
+    float s = 0.5f + 0.5f * sinf((scaledMs / 2200.0f) * PI);
+    uint8_t factor = (uint8_t)constrain(10.0f + 245.0f * powf(s, 2.2f), 10.0f, 255.0f);
 
     uint8_t r = (priR * factor) / 255;
     uint8_t g = (priG * factor) / 255;
@@ -893,7 +945,7 @@ private:
   }
 
   void renderSolidTeamColour(unsigned long now) {
-    if (now - lastFrameTime < 250) return;
+    if (now - lastFrameTime < 100) return;
     lastFrameTime = now;
 
     for (uint16_t i = 0; i < numLeds; i++) {
@@ -903,46 +955,58 @@ private:
   }
 
   void renderCandleFlicker(unsigned long now) {
-    if (now - lastFrameTime < 20) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
-    uint32_t tick = (uint32_t)(getScaledMs(now, SPD_IDLE_CANDLE) / 70.0f);
-    if (tick == lastCandleTick) return;
-    lastCandleTick = tick;
+    uint32_t tick = (uint32_t)(getScaledMs(now, SPD_IDLE_CANDLE) / 95.0f);
+    bool retarget = (tick != lastCandleTick);
+    if (retarget) lastCandleTick = tick;
 
     for (uint16_t i = 0; i < numLeds; i++) {
-      uint8_t flicker = random(30, 230);
-      uint8_t r = (priR * flicker) / 255;
-      uint8_t g = (priG * flicker) / 255;
-      uint8_t b = (priB * flicker) / 255;
+      if (retarget && (random(0, 3) == 0)) {
+        candleTgt[i] = (uint8_t)random(35, 250);
+      }
+      int diff = (int)candleTgt[i] - (int)candleCur[i];
+      if (abs(diff) <= 4) candleCur[i] = candleTgt[i];
+      else candleCur[i] = (uint8_t)((int)candleCur[i] + (diff > 0 ? max(1, diff / 4) : min(-1, diff / 4)));
+
+      uint8_t factor = strip.gamma8(candleCur[i]);
+      if (factor < 8) factor = 8;
+      uint8_t r = (priR * factor) / 255;
+      uint8_t g = (priG * factor) / 255;
+      uint8_t b = (priB * factor) / 255;
       strip.setPixelColor(i, strip.Color(r, g, b));
     }
     strip.show();
   }
 
   void renderOrbit(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
-    strip.clear();
     float headAngle = wrap01(getScaledMs(now, SPD_IDLE_ORBIT) / 2160.0f);
     for (uint16_t i = 0; i < numLeds; i++) {
-      float d = circDist(coords[i].angle, headAngle);
-      float factor = (d < 0.05f) ? 0.85f : ((d < 0.14f) ? 0.25f : 0.0f);
-      if (factor > 0.0f) {
-        strip.setPixelColor(coords[i].physIdx, strip.Color(
-          (uint8_t)(priR * factor),
-          (uint8_t)(priG * factor),
-          (uint8_t)(priB * factor)
-        ));
+      float ahead = wrap01(coords[i].angle - headAngle);
+      float behind = wrap01(headAngle - coords[i].angle);
+      float v = 0.0f;
+      if (ahead <= behind) {
+        if (ahead < 0.07f) v = 0.5f * (1.0f + cosf(PI * (ahead / 0.07f)));
+      } else {
+        if (behind < 0.38f) v = 0.5f * (1.0f + cosf(PI * (behind / 0.38f)));
       }
+      float k = powf(v, 2.2f);
+      float hot = powf(v, 5.0f) * 45.0f;
+      uint8_t r = qadd8((uint8_t)(priR * k), (uint8_t)hot);
+      uint8_t g = qadd8((uint8_t)(priG * k), (uint8_t)hot);
+      uint8_t b = qadd8((uint8_t)(priB * k), (uint8_t)hot);
+      strip.setPixelColor(coords[i].physIdx, strip.Color(r, g, b));
     }
     strip.show();
   }
 
-  // Idle 5: Hue-safe 2-color team stripes wave with soft glint
+  // Idle 5: Hue-safe 2-color team stripes wave with soft glint (~71 FPS)
   void renderTeamStripes(unsigned long now) {
-    if (now - lastFrameTime < 30) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float phase = wrap01(getScaledMs(now, SPD_IDLE_STRIPES) / 3600.0f);
@@ -959,16 +1023,16 @@ private:
     strip.show();
   }
 
-  // Idle 6: Northern Lights (Aurora) — emerald/cyan/violet drifting ribbons
+  // Idle 6: Northern Lights (Aurora) (~71 FPS)
   void renderAurora(unsigned long now) {
-    if (now - lastFrameTime < 30) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float t = getScaledMs(now, SPD_IDLE_AURORA) / 1000.0f;
     for (uint16_t i = 0; i < numLeds; i++) {
       float w1 = 0.5f + 0.5f * sinf(TWO_PI * coords[i].angle * 2.0f + t * 0.85f + coords[i].height * 2.2f);
       float w2 = 0.5f + 0.5f * cosf(TWO_PI * coords[i].angle - t * 0.55f + coords[i].height * 3.1f);
-      float lum = 0.35f + 0.65f * w1;
+      float lum = 0.30f + 0.70f * powf(w1, 1.5f);
       uint8_t r = (uint8_t)constrain((18.0f + w2 * 125.0f) * lum, 0.0f, 255.0f);
       uint8_t g = (uint8_t)constrain((185.0f * (1.0f - w2 * 0.55f) + 35.0f) * lum, 0.0f, 255.0f);
       uint8_t b = (uint8_t)constrain((120.0f + w2 * 130.0f) * lum, 0.0f, 255.0f);
@@ -977,9 +1041,9 @@ private:
     strip.show();
   }
 
-  // Idle 7: Yule Fire / Arena Ember — warm deep-red/orange/gold rising glow
+  // Idle 7: Yule Fire / Arena Ember (~71 FPS)
   void renderYuleFire(unsigned long now) {
-    if (now - lastFrameTime < 30) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float t = getScaledMs(now, SPD_IDLE_FIRE) / 1000.0f;
@@ -995,9 +1059,9 @@ private:
     strip.show();
   }
 
-  // Idle 8: Snowfall — deep ice-blue base with sparkling falling snow crystals
+  // Idle 8: Snowfall (~71 FPS)
   void renderSnowfall(unsigned long now) {
-    if (now - lastFrameTime < 30) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float t = getScaledMs(now, SPD_IDLE_SNOW) / 1000.0f;
@@ -1014,7 +1078,7 @@ private:
   }
 
   void renderRainbow(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     float baseHue = wrap01(getScaledMs(now, SPD_VICTORY) / 6400.0f);
@@ -1026,14 +1090,9 @@ private:
     strip.show();
   }
 
-  // Interactive Visual Alignment Test:
-  // Ring: Red = Front (12 o'clock), Green = Next CW pixel, Cyan = Clockwise orbiting dot
-  // 4 Strips: Fixed identity color per wired strip (#1 Red, #2 Green, #3 Blue, #4 Purple) so changing
-  //           where the software maps a strip NEVER changes its LED color.
-  //           (When alignStripFocus 0..3 is set, isolates that single wired strip with White bottom + Amber upward pulse)
-  // Spiral: Amber = Bottom->Top rising pulse, Red = Front (0°), Green = Left (90° CW)
+  // Interactive Visual Alignment Test (~71 FPS)
   void renderAlignmentTest(unsigned long now) {
-    if (now - lastFrameTime < 25) return;
+    if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
 
     strip.clear();

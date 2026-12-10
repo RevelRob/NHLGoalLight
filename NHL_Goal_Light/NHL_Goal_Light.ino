@@ -93,6 +93,30 @@ inline bool isGameAudioMuted()   { return (gameMuteMask & MUTE_AUDIO) != 0; }
 inline bool isGameLightsMuted()  { return (gameMuteMask & MUTE_LIGHTS) != 0; }
 inline bool isGameDisplayMuted() { return (gameMuteMask & MUTE_DISPLAY) != 0; }
 
+char cheerTeam[8] = "";
+bool gameArmed = true;
+int lastNtfyGameId = 0;
+bool autoDisarmedThisFinal = false;
+volatile bool ntfyTestRequested = false;
+volatile bool ntfyPreGameRequested = false;
+char ntfyMatchupBuf[32] = "";
+File hornUploadFile;
+uint32_t hornUploadBytes = 0;
+bool hornUploadErr = false;
+
+const char* getActiveTeamAbbrev() {
+  return (cheerTeam[0] != '\0') ? cheerTeam : config.primary_team;
+}
+inline bool isDeviceDisarmed() {
+  return config.ask_before_game && !gameArmed;
+}
+void syncMuteAndStandbyOutputs() {
+  bool standby = isDeviceDisarmed();
+  leds.setGameMuted(isGameLightsMuted() || standby);
+  display.setGameMuted(isGameDisplayMuted() || standby);
+  if (isGameAudioMuted() || standby) audio.stop();
+}
+
 void checkGameMuteAutoClear(const GameStatus &gs) {
   if (gameMuteMask != 0 && mutedGameId != 0 && gs.gameId != 0 && gs.gameId != mutedGameId) {
     gameMuteMask = 0;
@@ -538,6 +562,35 @@ void runGithubUpdateCheck(bool includeBeta) {
   }
 }
 
+bool sendNtfyNotification(const char *title, const char *body, bool includeActions) {
+  if (WiFi.status() != WL_CONNECTED || config.ntfy_topic[0] == '\0') return false;
+  String topic = String(config.ntfy_topic);
+  topic.trim();
+  while (topic.startsWith("/")) topic.remove(0, 1);
+  if (topic.length() == 0) return false;
+
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(8000);
+  String url = "https://ntfy.sh/" + topic;
+  if (!http.begin(client, url)) return false;
+
+  http.setUserAgent("NHL-GoalLight/" FIRMWARE_VERSION);
+  http.addHeader("Title", title);
+  http.addHeader("Tags", "hockey,rotating_light");
+  if (includeActions) {
+    String devIp = WiFi.localIP().toString();
+    String act = "http, Turn On, http://" + devIp + "/api/arm?on=1, method=POST, clear=true; "
+                 "http, Skip, http://" + devIp + "/api/arm?on=0, method=POST, clear=true; "
+                 "view, Open Portal, http://" + devIp + "/";
+    http.addHeader("Actions", act);
+  }
+  int code = http.POST(String(body));
+  http.end();
+  return (code >= 200 && code < 300);
+}
+
 void otaCheckWorkerTask(void *pv) {
   vTaskDelay(pdMS_TO_TICKS(15000)); // Let Wi-Fi, NTP, and initial NHL poll settle first
   unsigned long lastPeriodicMs = 0;
@@ -545,9 +598,26 @@ void otaCheckWorkerTask(void *pv) {
 
   while (true) {
     unsigned long now = millis();
-    bool canCheck = !isApMode && WiFi.status() == WL_CONNECTED &&
-                    !otaProgress.inProgress && !leds.isCelebrating();
-    bool due = canCheck && (otaCheckRequested || lastPeriodicMs == 0 || (now - lastPeriodicMs >= PERIODIC_INTERVAL_MS));
+    bool canNet = !isApMode && WiFi.status() == WL_CONNECTED &&
+                  !otaProgress.inProgress && !leds.isCelebrating();
+
+    if (canNet && ntfyTestRequested) {
+      ntfyTestRequested = false;
+      String msg = String("NHL Goal Light notifications are active (Team: ") + getActiveTeamAbbrev() + ").";
+      bool ok = sendNtfyNotification("NHL Goal Light Test", msg.c_str(), config.ask_before_game);
+      eventLog.log("[NTFY] Test push %s (topic=%s)", ok ? "sent" : "failed", config.ntfy_topic);
+    }
+
+    if (canNet && ntfyPreGameRequested) {
+      ntfyPreGameRequested = false;
+      char mCopy[32];
+      safeStrCopy(mCopy, ntfyMatchupBuf, sizeof(mCopy));
+      String body = String(mCopy[0] ? mCopy : getActiveTeamAbbrev()) + " is about to drop the puck. Watching tonight?";
+      bool ok = sendNtfyNotification("Watching Tonight?", body.c_str(), true);
+      eventLog.log("[NTFY] Pre-game push %s (%s)", ok ? "sent" : "failed", mCopy);
+    }
+
+    bool due = canNet && (otaCheckRequested || lastPeriodicMs == 0 || (now - lastPeriodicMs >= PERIODIC_INTERVAL_MS));
 
     if (due) {
       otaCheckRequested = false;
@@ -580,21 +650,30 @@ void setup() {
 
   // Load persistent configuration from NVS
   loadConfiguration();
+  if (config.ntfy_topic[0] == '\0') {
+    uint64_t mac = ESP.getEfuseMac();
+    uint32_t macLow = (uint32_t)((mac >> 24) & 0xFFFFFFULL);
+    snprintf(config.ntfy_topic, sizeof(config.ntfy_topic), "nhlgl-%06lx", (unsigned long)macLow);
+  }
+  if (config.ask_before_game) {
+    gameArmed = false;
+  }
 
   // Initialise LED & Display Engines
-  const TeamData* team = findTeam(config.primary_team);
+  const TeamData* team = findTeam(getActiveTeamAbbrev());
   leds.begin();
   leds.configure(config);
   leds.setTeam(team);
   display.begin(config);
   display.setTeam(team);
+  syncMuteAndStandbyOutputs();
 
   // Initialise Audio (Core 0 FreeRTOS worker)
   audio.begin();
   audio.setVolumeIndex(config.volume_index);
 
   // Initialise NHL API Client
-  nhl.setTeam(config.primary_team);
+  nhl.setTeam(getActiveTeamAbbrev());
   nhl.setBroadcastDelay(config.broadcast_delay_sec);
 
   // Network Setup
@@ -704,10 +783,9 @@ void loop() {
     dnsServer.processNextRequest();
   }
 
-  // 3. Process Web Server requests
+  // 3. Process Web Server requests & interleave LED frames for WLED-smooth 71 FPS
+  leds.update();
   server.handleClient();
-
-  // 4. Update LED animations (non-blocking)
   leds.update();
 
   // 5. Update NHL Game Clock ticker & GC9A01 Display
@@ -730,6 +808,30 @@ void loop() {
       GameStatus hbGs;
       nhl.getStatusCopy(hbGs);
       checkGameMuteAutoClear(hbGs);
+
+      if (hbGs.state == STATE_PREGAME && hbGs.gameId > 0 && hbGs.gameId != lastNtfyGameId) {
+        lastNtfyGameId = hbGs.gameId;
+        autoDisarmedThisFinal = false;
+        if (config.ntfy_enabled && config.ntfy_topic[0] != '\0' && (!config.ask_before_game || !gameArmed)) {
+          UpcomingGame up;
+          nhl.getUpcomingCopy(up);
+          if (up.valid && up.awayAbbrev.length() && up.homeAbbrev.length()) {
+            snprintf(ntfyMatchupBuf, sizeof(ntfyMatchupBuf), "%s @ %s", up.awayAbbrev.c_str(), up.homeAbbrev.c_str());
+          } else {
+            safeStrCopy(ntfyMatchupBuf, getActiveTeamAbbrev(), sizeof(ntfyMatchupBuf));
+          }
+          ntfyPreGameRequested = true;
+        }
+      } else if (hbGs.state == STATE_LIVE) {
+        autoDisarmedThisFinal = false;
+      } else if (hbGs.state == STATE_FINAL && !leds.isCelebrating() && !autoDisarmedThisFinal) {
+        autoDisarmedThisFinal = true;
+        if (config.ask_before_game && gameArmed) {
+          gameArmed = false;
+          syncMuteAndStandbyOutputs();
+          eventLog.log("[ARM] Game finished — auto-switched to standby");
+        }
+      }
     }
     if (!improv.isRecentlyActive()) {
       Serial.printf("🏒 [NHL Goal Light] Alive! Mode: %s | Free RAM: %u bytes | IP: %s\n",
@@ -742,23 +844,23 @@ void loop() {
   // Execute delayed TV-sync celebrations & events
   if (pendingGoalCelebrationTime > 0 && now >= pendingGoalCelebrationTime) {
     pendingGoalCelebrationTime = 0;
-    triggerGoalCelebration();
+    if (!isDeviceDisarmed()) triggerGoalCelebration();
   }
   if (pendingOpponentGoalTime > 0 && now >= pendingOpponentGoalTime) {
     pendingOpponentGoalTime = 0;
-    triggerOpponentGoal();
+    if (!isDeviceDisarmed()) triggerOpponentGoal();
   }
   if (pendingPowerPlayTime > 0 && now >= pendingPowerPlayTime) {
     pendingPowerPlayTime = 0;
-    triggerPowerPlay();
+    if (!isDeviceDisarmed()) triggerPowerPlay();
   }
   if (pendingPeriodActionTime > 0 && now >= pendingPeriodActionTime) {
     pendingPeriodActionTime = 0;
-    triggerPeriodAction();
+    if (!isDeviceDisarmed()) triggerPeriodAction();
   }
   if (pendingIntermissionScheduled && now >= pendingIntermissionTime) {
     pendingIntermissionScheduled = false;
-    leds.setIntermissionActive(config.alert_intermission && pendingIntermissionTarget);
+    leds.setIntermissionActive(!isDeviceDisarmed() && config.alert_intermission && pendingIntermissionTarget);
   }
 
   // Pause background NHL polling while in AP mode, celebrating, flashing OTA, or checking releases
@@ -818,7 +920,9 @@ void loop() {
     int evLogSec = (int)((eventDelayMs + 500) / 1000);
 
     if (ev.teamGoal) {
-      if (config.broadcast_delay_sec == 0 || remainingDelayMs <= 0) {
+      if (isDeviceDisarmed()) {
+        eventLog.log("[GOAL] Suppressed in Standby");
+      } else if (config.broadcast_delay_sec == 0 || remainingDelayMs <= 0) {
         triggerGoalCelebration();
         eventLog.log("[GOAL] Scored! (Instant)");
       } else {
@@ -828,7 +932,7 @@ void loop() {
       }
     }
 
-    if (ev.opponentGoal && config.alert_opponent_goal) {
+    if (ev.opponentGoal && config.alert_opponent_goal && !isDeviceDisarmed()) {
       if (config.broadcast_delay_sec == 0 || remainingDelayMs <= 0) {
         triggerOpponentGoal();
         eventLog.log("[OPPONENT GOAL] Alert! (Instant)");
@@ -838,7 +942,7 @@ void loop() {
       }
     }
 
-    if (ev.powerPlay && config.alert_power_play) {
+    if (ev.powerPlay && config.alert_power_play && !isDeviceDisarmed()) {
       if (config.broadcast_delay_sec == 0 || eventDelayMs <= 0) {
         triggerPowerPlay();
       } else {
@@ -847,12 +951,12 @@ void loop() {
       }
     }
 
-    if (ev.gameWin && config.alert_game_win) {
+    if (ev.gameWin && config.alert_game_win && !isDeviceDisarmed()) {
       triggerGameWin();
       eventLog.log("[WIN] Final Victory Celebration!");
     }
 
-    if (ev.periodStart && config.alert_period_buzzer) {
+    if (ev.periodStart && config.alert_period_buzzer && !isDeviceDisarmed()) {
       if (config.broadcast_delay_sec == 0 || eventDelayMs <= 0) {
         triggerPeriodAction();
       } else {
@@ -863,7 +967,7 @@ void loop() {
 
     if (ev.intermissionChanged) {
       if (config.broadcast_delay_sec == 0 || eventDelayMs <= 0) {
-        leds.setIntermissionActive(config.alert_intermission && ev.inIntermission);
+        leds.setIntermissionActive(!isDeviceDisarmed() && config.alert_intermission && ev.inIntermission);
       } else {
         pendingIntermissionTarget = ev.inIntermission;
         pendingIntermissionTime = now + (unsigned long)eventDelayMs;
@@ -1478,7 +1582,13 @@ void setupWebServer() {
   server.on("/api/config", HTTP_GET, []() {
     String json = "{";
     json += "\"deviceName\":\"" + jsonEscape(String(config.device_name)) + "\",";
-    json += "\"team\":\"" + jsonEscape(String(config.primary_team)) + "\",";
+    json += "\"team\":\"" + jsonEscape(String(getActiveTeamAbbrev())) + "\",";
+    json += "\"primaryTeam\":\"" + jsonEscape(String(config.primary_team)) + "\",";
+    json += "\"cheerOverride\":" + String(cheerTeam[0] != '\0' ? "true" : "false") + ",";
+    json += "\"armed\":" + String(gameArmed ? "true" : "false") + ",";
+    json += "\"askBeforeGame\":" + String(config.ask_before_game ? "true" : "false") + ",";
+    json += "\"ntfyEnabled\":" + String(config.ntfy_enabled ? "true" : "false") + ",";
+    json += "\"customHorn\":" + String(audio.hasCustomHorn() ? "true" : "false") + ",";
     json += "\"hwLights\":" + String(config.hw_lights_enabled ? "true" : "false") + ",";
     json += "\"hwSpeaker\":" + String(config.hw_speaker_enabled ? "true" : "false") + ",";
     json += "\"hwDisplay\":" + String(config.hw_display_enabled ? "true" : "false") + ",";
@@ -1525,6 +1635,9 @@ void setupWebServer() {
     json += "\"wledEventsOnly\":" + String(config.wled_events_only ? "true" : "false") + ",";
     json += "\"wledHost\":\"" + jsonEscape(String(config.wled_host)) + "\",";
     json += "\"wledLeds\":" + String(config.wled_leds) + ",";
+    json += "\"ntfyEnabled\":" + String(config.ntfy_enabled ? "true" : "false") + ",";
+    json += "\"ntfyTopic\":\"" + jsonEscape(String(config.ntfy_topic)) + "\",";
+    json += "\"askBeforeGame\":" + String(config.ask_before_game ? "true" : "false") + ",";
     json += "\"otaBetaChannel\":" + String(config.ota_beta_channel ? "true" : "false") + ",";
     json += "\"animSpeed\":[";
     for (int i = 0; i < ANIM_SPEED_COUNT; i++) {
@@ -1559,6 +1672,7 @@ void setupWebServer() {
     if (jsonExtractString(body, "team", sVal) && sVal.length() > 0) {
       if (strcmp(config.primary_team, sVal.c_str()) != 0) {
         safeStrCopy(config.primary_team, sVal.c_str(), sizeof(config.primary_team));
+        cheerTeam[0] = '\0';
         const TeamData* tmPtr = findTeam(config.primary_team);
         leds.setTeam(tmPtr);
         display.setTeam(tmPtr);
@@ -1622,6 +1736,19 @@ void setupWebServer() {
       safeStrCopy(config.wled_host, sVal.c_str(), sizeof(config.wled_host));
     }
     if (jsonExtractInt(body, "wledLeds", iVal)) config.wled_leds = (uint16_t)constrain(iVal, 1, 300);
+    if (jsonExtractBool(body, "ntfyEnabled", bVal)) config.ntfy_enabled = bVal;
+    if (jsonExtractString(body, "ntfyTopic", sVal)) {
+      sVal.trim();
+      while (sVal.startsWith("/")) sVal.remove(0, 1);
+      safeStrCopy(config.ntfy_topic, sVal.c_str(), sizeof(config.ntfy_topic));
+    }
+    if (jsonExtractBool(body, "askBeforeGame", bVal)) {
+      if (config.ask_before_game != bVal) {
+        config.ask_before_game = bVal;
+        gameArmed = !bVal;
+        syncMuteAndStandbyOutputs();
+      }
+    }
 
     parseAnimSpeedJson(body, config);
     if (jsonExtractBool(body, "otaBetaChannel", bVal)) {
@@ -1995,7 +2122,13 @@ void setupWebServer() {
     json += "\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0) + ",";
     json += "\"hostname\":\"" + jsonEscape(String(hostSlug)) + ".local\",";
     json += "\"deviceName\":\"" + jsonEscape(String(config.device_name)) + "\",";
-    json += "\"team\":\"" + jsonEscape(String(config.primary_team)) + "\",";
+    json += "\"team\":\"" + jsonEscape(String(getActiveTeamAbbrev())) + "\",";
+    json += "\"primaryTeam\":\"" + jsonEscape(String(config.primary_team)) + "\",";
+    json += "\"cheerOverride\":" + String(cheerTeam[0] != '\0' ? "true" : "false") + ",";
+    json += "\"armed\":" + String(gameArmed ? "true" : "false") + ",";
+    json += "\"askBeforeGame\":" + String(config.ask_before_game ? "true" : "false") + ",";
+    json += "\"ntfyEnabled\":" + String(config.ntfy_enabled ? "true" : "false") + ",";
+    json += "\"customHorn\":" + String(audio.hasCustomHorn() ? "true" : "false") + ",";
     json += "\"ledLayout\":" + String(config.led_layout) + ",";
     json += "\"numLeds\":" + String(config.num_leds) + ",";
     json += "\"ledMode\":\"" + String(leds.getModeName()) + "\",";
@@ -2164,7 +2297,13 @@ void setupWebServer() {
     json += "\"isApMode\":" + String(isApMode ? "true" : "false") + ",";
     json += "\"hostname\":\"" + jsonEscape(String(hostSlug)) + ".local\",";
     json += "\"deviceName\":\"" + jsonEscape(String(config.device_name)) + "\",";
-    json += "\"team\":\"" + jsonEscape(String(config.primary_team)) + "\",";
+    json += "\"team\":\"" + jsonEscape(String(getActiveTeamAbbrev())) + "\",";
+    json += "\"primaryTeam\":\"" + jsonEscape(String(config.primary_team)) + "\",";
+    json += "\"cheerOverride\":" + String(cheerTeam[0] != '\0' ? "true" : "false") + ",";
+    json += "\"armed\":" + String(gameArmed ? "true" : "false") + ",";
+    json += "\"askBeforeGame\":" + String(config.ask_before_game ? "true" : "false") + ",";
+    json += "\"ntfyEnabled\":" + String(config.ntfy_enabled ? "true" : "false") + ",";
+    json += "\"customHorn\":" + String(audio.hasCustomHorn() ? "true" : "false") + ",";
     json += "\"freeHeap\":" + String(ESP.getFreeHeap()) + ",";
     json += "\"minFreeHeap\":" + String(ESP.getMinFreeHeap()) + ",";
     json += "\"sketchBytes\":" + String(cachedSketchBytes) + ",";
@@ -2278,6 +2417,249 @@ void setupWebServer() {
     server.send(200, "application/json", json);
   });
 
+  // REST API: Custom Goal Horn Info / Upload / Delete (LittleFS IMA ADPCM)
+  server.on("/api/horn-info", HTTP_GET, []() {
+    String j = "{";
+    j += "\"fsReady\":" + String(audio.isFsReady() ? "true" : "false") + ",";
+    j += "\"hasCustom\":" + String(audio.hasCustomHorn() ? "true" : "false") + ",";
+    j += "\"sizeBytes\":" + String(audio.getCustomHornSize()) + ",";
+    j += "\"durationMs\":" + String(audio.getCustomHornMs()) + ",";
+    j += "\"fsUsed\":" + String((unsigned long)audio.getFsUsedBytes()) + ",";
+    j += "\"fsTotal\":" + String((unsigned long)audio.getFsTotalBytes());
+    j += "}";
+    server.send(200, "application/json", j);
+  });
+
+  server.on("/api/horn-upload", HTTP_POST, []() {
+    audio.pauseFiles(false);
+    if (hornUploadErr || !audio.hasCustomHorn()) {
+      server.send(400, "application/json", "{\"success\":false,\"error\":\"Invalid or oversized custom horn file (max 100 KB GLH1 ADPCM).\"}");
+      return;
+    }
+    eventLog.log("[HORN] Custom horn uploaded (%u B, %.1fs)",
+                 (unsigned int)audio.getCustomHornSize(), audio.getCustomHornMs() / 1000.0f);
+    server.send(200, "application/json",
+                "{\"success\":true,\"sizeBytes\":" + String(audio.getCustomHornSize()) +
+                ",\"durationMs\":" + String(audio.getCustomHornMs()) + "}");
+  }, []() {
+    HTTPUpload& upload = server.upload();
+    if (upload.status == UPLOAD_FILE_START) {
+      hornUploadBytes = 0;
+      hornUploadErr = false;
+      audio.pauseFiles(true);
+      if (!audio.isFsReady()) {
+        hornUploadErr = true;
+        return;
+      }
+      LittleFS.remove("/horn.tmp");
+      hornUploadFile = LittleFS.open("/horn.tmp", "w");
+      if (!hornUploadFile) hornUploadErr = true;
+    } else if (upload.status == UPLOAD_FILE_WRITE) {
+      if (!hornUploadErr && hornUploadFile) {
+        if (hornUploadBytes + upload.currentSize > 104000UL) {
+          hornUploadErr = true;
+          hornUploadFile.close();
+          LittleFS.remove("/horn.tmp");
+        } else {
+          size_t w = hornUploadFile.write(upload.buf, upload.currentSize);
+          hornUploadBytes += (uint32_t)w;
+          if (w != upload.currentSize) hornUploadErr = true;
+        }
+      }
+    } else if (upload.status == UPLOAD_FILE_END) {
+      if (hornUploadFile) hornUploadFile.close();
+      if (!hornUploadErr) {
+        File chk = LittleFS.open("/horn.tmp", "r");
+        uint8_t hdr[12];
+        bool okHdr = false;
+        if (chk && chk.read(hdr, 12) == 12 && memcmp(hdr, "GLH1", 4) == 0) {
+          uint16_t sr = (uint16_t)(hdr[4] | (hdr[5] << 8));
+          uint32_t sc = (uint32_t)(hdr[8] | (hdr[9] << 8) | (hdr[10] << 16) | (hdr[11] << 24));
+          okHdr = (sr >= 8000 && sr <= 22050 && sc > 0 && chk.size() > 12);
+        }
+        if (chk) chk.close();
+        if (okHdr) {
+          LittleFS.remove("/horn.adpcm");
+          LittleFS.rename("/horn.tmp", "/horn.adpcm");
+          audio.refreshCustomHorn();
+        } else {
+          LittleFS.remove("/horn.tmp");
+          hornUploadErr = true;
+        }
+      } else {
+        LittleFS.remove("/horn.tmp");
+      }
+      audio.pauseFiles(false);
+    } else if (upload.status == UPLOAD_FILE_ABORTED) {
+      if (hornUploadFile) hornUploadFile.close();
+      LittleFS.remove("/horn.tmp");
+      hornUploadErr = true;
+      audio.pauseFiles(false);
+    }
+  });
+
+  server.on("/api/horn-delete", HTTP_POST, []() {
+    audio.pauseFiles(true);
+    if (audio.isFsReady()) LittleFS.remove("/horn.adpcm");
+    audio.refreshCustomHorn();
+    audio.pauseFiles(false);
+    eventLog.log("[HORN] Custom horn removed — reverted to built-in synth");
+    server.send(200, "application/json", "{\"success\":true}");
+  });
+
+  // REST API: Today's NHL Slate & Temporary Cheer Override
+  server.on("/api/today-games", HTTP_GET, []() {
+    if (isApMode || WiFi.status() != WL_CONNECTED || otaProgress.inProgress) {
+      server.send(200, "application/json", "{\"games\":[],\"offline\":true}");
+      return;
+    }
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
+    http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+    http.setTimeout(8000);
+    if (!http.begin(client, "https://api-web.nhle.com/v1/score/now")) {
+      server.send(500, "application/json", "{\"games\":[],\"error\":\"begin\"}");
+      return;
+    }
+    http.setUserAgent("NHL-GoalLight/" FIRMWARE_VERSION);
+    int code = http.GET();
+    if (code != 200) {
+      http.end();
+      server.send(200, "application/json", "{\"games\":[],\"httpCode\":" + String(code) + "}");
+      return;
+    }
+    String payload = http.getString();
+    http.end();
+
+    String out = "{\"games\":[";
+    int gPos = payload.indexOf("\"games\":[");
+    bool first = true;
+    if (gPos >= 0) {
+      int searchPos = gPos + 8;
+      int count = 0;
+      while (searchPos < (int)payload.length() && count < 18) {
+        int gameStart = payload.indexOf("{\"id\":", searchPos);
+        if (gameStart < 0) break;
+        int depth = 0, gameEnd = -1;
+        for (int i = gameStart; i < (int)payload.length(); i++) {
+          if (payload[i] == '{') depth++;
+          else if (payload[i] == '}') { depth--; if (depth == 0) { gameEnd = i; break; } }
+        }
+        if (gameEnd < 0) break;
+        String gObj = payload.substring(gameStart, gameEnd + 1);
+        searchPos = gameEnd + 1;
+
+        long gId = 0; String gState = "", utc = "";
+        jsonExtractInt(gObj, "id", gId);
+        jsonExtractString(gObj, "gameState", gState);
+        jsonExtractString(gObj, "startTimeUTC", utc);
+
+        auto extObj = [&](const char *key) -> String {
+          int p = jsonFindKey(gObj, key);
+          if (p < 0) return "";
+          int o = gObj.indexOf('{', p);
+          if (o < 0) return "";
+          int d = 0;
+          for (int k = o; k < (int)gObj.length(); k++) {
+            if (gObj[k] == '{') d++;
+            else if (gObj[k] == '}') { d--; if (d == 0) return gObj.substring(o, k + 1); }
+          }
+          return "";
+        };
+        String aObj = extObj("awayTeam");
+        String hObj = extObj("homeTeam");
+        String cObj = extObj("clock");
+        String aAb = "", hAb = "", clkRem = "";
+        long aSc = 0, hSc = 0, pd = 0;
+        jsonExtractString(aObj, "abbrev", aAb);
+        jsonExtractString(hObj, "abbrev", hAb);
+        jsonExtractInt(aObj, "score", aSc);
+        jsonExtractInt(hObj, "score", hSc);
+        jsonExtractInt(gObj, "period", pd);
+        jsonExtractString(cObj, "timeRemaining", clkRem);
+
+        if (aAb.length() > 0 && hAb.length() > 0) {
+          if (!first) out += ",";
+          first = false;
+          count++;
+          out += "{\"id\":" + String(gId) + ",";
+          out += "\"state\":\"" + jsonEscape(gState) + "\",";
+          out += "\"away\":\"" + jsonEscape(aAb) + "\",";
+          out += "\"awayScore\":" + String(aSc) + ",";
+          out += "\"home\":\"" + jsonEscape(hAb) + "\",";
+          out += "\"homeScore\":" + String(hSc) + ",";
+          out += "\"period\":" + String(pd) + ",";
+          out += "\"clock\":\"" + jsonEscape(clkRem) + "\",";
+          out += "\"startTimeUTC\":\"" + jsonEscape(utc) + "\"}";
+        }
+      }
+    }
+    out += "]}";
+    server.send(200, "application/json", out);
+  });
+
+  server.on("/api/cheer-team", HTTP_POST, []() {
+    String tm = "";
+    if (server.hasArg("plain")) {
+      jsonExtractString(server.arg("plain"), "team", tm);
+    } else if (server.hasArg("team")) {
+      tm = server.arg("team");
+    }
+    tm.trim();
+    tm.toUpperCase();
+    if (tm.length() == 0 || tm == String(config.primary_team)) {
+      cheerTeam[0] = '\0';
+      eventLog.log("[CHEER] Reverted to primary team %s", config.primary_team);
+    } else {
+      safeStrCopy(cheerTeam, tm.c_str(), sizeof(cheerTeam));
+      eventLog.log("[CHEER] Tonight cheering for %s (primary %s)", cheerTeam, config.primary_team);
+    }
+    const TeamData *tmPtr = findTeam(getActiveTeamAbbrev());
+    leds.setTeam(tmPtr);
+    display.setTeam(tmPtr);
+    nhl.setTeam(getActiveTeamAbbrev());
+    nhl.requestImmediatePoll();
+    server.send(200, "application/json",
+                "{\"success\":true,\"activeTeam\":\"" + jsonEscape(String(getActiveTeamAbbrev())) +
+                "\",\"primaryTeam\":\"" + jsonEscape(String(config.primary_team)) +
+                "\",\"cheerOverride\":" + String(cheerTeam[0] != '\0' ? "true" : "false") + "}");
+  });
+
+  // REST API: Standby Arm / Disarm & ntfy Push Test
+  server.on("/api/arm", HTTP_ANY, []() {
+    bool newArm = gameArmed;
+    if (server.hasArg("on")) {
+      newArm = (server.arg("on") == "1" || server.arg("on") == "true");
+    } else if (server.hasArg("plain")) {
+      bool bVal;
+      if (jsonExtractBool(server.arg("plain"), "armed", bVal)) newArm = bVal;
+    }
+    gameArmed = newArm;
+    syncMuteAndStandbyOutputs();
+    eventLog.log("[ARM] %s", gameArmed ? "Turned ON for game" : "Switched to STANDBY");
+    server.send(200, "application/json",
+                "{\"success\":true,\"armed\":" + String(gameArmed ? "true" : "false") +
+                ",\"askBeforeGame\":" + String(config.ask_before_game ? "true" : "false") + "}");
+  });
+
+  server.on("/api/ntfy-test", HTTP_POST, []() {
+    if (server.hasArg("plain")) {
+      String tVal;
+      if (jsonExtractString(server.arg("plain"), "topic", tVal)) {
+        tVal.trim();
+        while (tVal.startsWith("/")) tVal.remove(0, 1);
+        if (tVal.length() > 0) safeStrCopy(config.ntfy_topic, tVal.c_str(), sizeof(config.ntfy_topic));
+      }
+    }
+    if (!config.ntfy_topic[0]) {
+      server.send(400, "application/json", "{\"success\":false,\"message\":\"Enter an ntfy topic first.\"}");
+      return;
+    }
+    ntfyTestRequested = true;
+    server.send(200, "application/json", "{\"success\":true,\"message\":\"Sending test ntfy push...\"}");
+  });
+
   // Captive portal fallback
   server.onNotFound([]() {
     server.sendHeader("Location", "/", true);
@@ -2368,6 +2750,10 @@ void loadConfiguration() {
   String wHost = prefs.getString("wled_host", "");
   if (wHost.length() > 0) safeStrCopy(config.wled_host, wHost.c_str(), sizeof(config.wled_host));
   config.wled_leds = prefs.getUShort("wled_n", 60);
+  config.ntfy_enabled = prefs.getBool("ntfy_en", false);
+  String nTop = prefs.getString("ntfy_top", "");
+  if (nTop.length() > 0) safeStrCopy(config.ntfy_topic, nTop.c_str(), sizeof(config.ntfy_topic));
+  config.ask_before_game = prefs.getBool("ask_game", false);
   if (prefs.isKey("anim_spd")) {
     size_t spdLen = prefs.getBytesLength("anim_spd");
     if (spdLen > 0) {
@@ -2445,6 +2831,9 @@ void saveConfiguration() {
   prefs.putBool("wled_ev", config.wled_events_only);
   prefs.putString("wled_host", config.wled_host);
   prefs.putUShort("wled_n", config.wled_leds);
+  prefs.putBool("ntfy_en", config.ntfy_enabled);
+  prefs.putString("ntfy_top", config.ntfy_topic);
+  prefs.putBool("ask_game", config.ask_before_game);
   prefs.putBytes("anim_spd", config.anim_speed, ANIM_SPEED_COUNT);
   prefs.putBool("ota_beta", config.ota_beta_channel);
 

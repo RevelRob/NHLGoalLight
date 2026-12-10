@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <ESP_I2S.h>
+#include <LittleFS.h>
 #include <math.h>
 #include "Config.h"
 
@@ -25,9 +26,16 @@ enum SoundTrack {
 
 class AudioEngine {
 private:
+  static constexpr const char* CUSTOM_HORN_PATH = "/horn.adpcm";
+  static constexpr size_t CUSTOM_HORN_MAX_BYTES = 104000;
+
   I2SClass i2s;
   bool i2sReady;
   bool sdReady;
+  bool fsReady;
+  bool customHornReady;
+  uint32_t customHornSize;
+  uint16_t customHornMs;
   volatile uint8_t volumeIndex;
   volatile bool isPlaying;
   volatile SoundTrack currentTrack;
@@ -35,8 +43,33 @@ private:
   volatile uint32_t trackDurationMs;
   volatile bool chirpRequested;
   volatile bool stopRequested;
+  volatile bool filesPaused;
+  volatile uint32_t playSeq;
   portMUX_TYPE audioMux = portMUX_INITIALIZER_UNLOCKED;
   TaskHandle_t audioTaskHandle;
+
+  static int16_t adpcmDecodeNibble(uint8_t code, int32_t &pred, int &idx) {
+    static const int16_t STEP_TABLE[89] = {
+      7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,
+      50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,
+      598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,
+      4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,
+      20350,22385,24623,27086,29794,32767
+    };
+    static const int8_t INDEX_TABLE[8] = {-1,-1,-1,-1,2,4,6,8};
+    int32_t step = STEP_TABLE[idx];
+    int32_t diff = step >> 3;
+    if (code & 4) diff += step;
+    if (code & 2) diff += step >> 1;
+    if (code & 1) diff += step >> 2;
+    pred += (code & 8) ? -diff : diff;
+    if (pred > 32767) pred = 32767;
+    else if (pred < -32768) pred = -32768;
+    idx += INDEX_TABLE[code & 7];
+    if (idx < 0) idx = 0;
+    else if (idx > 88) idx = 88;
+    return (int16_t)pred;
+  }
 
   // Background audio worker task on Core 0 (sole owner of i2s.write calls)
   static void audioWorkerTask(void *param) {
@@ -86,6 +119,69 @@ private:
     const float sampleRate = 22050.0f;
     const float twoPi = 6.283185307f;
 
+    File hornFile;
+    bool hornFileOpen = false;
+    uint32_t openedPlaySeq = 0;
+    uint16_t hornRate = 16000;
+    uint32_t hornSamplesTotal = 0;
+    uint32_t hornSampleIdx = 0;
+    int32_t adpcmPred = 0;
+    int adpcmIdx = 0;
+    uint8_t curByte = 0;
+    bool needHighNibble = false;
+    uint8_t fileBuf[256];
+    size_t fileBufLen = 0;
+    size_t fileBufPos = 0;
+    int16_t prevSample = 0;
+    int16_t nextSample = 0;
+    float fracPos = 0.0f;
+
+    auto closeHornFile = [&]() {
+      if (hornFileOpen) {
+        hornFile.close();
+        hornFileOpen = false;
+      }
+      fileBufLen = 0;
+      fileBufPos = 0;
+    };
+
+    auto nextAdpcmSample = [&]() -> int16_t {
+      if (!hornFileOpen || hornSamplesTotal == 0) return 0;
+      if (hornSampleIdx >= hornSamplesTotal) {
+        hornFile.seek(12);
+        fileBufLen = 0;
+        fileBufPos = 0;
+        hornSampleIdx = 0;
+        adpcmPred = 0;
+        adpcmIdx = 0;
+        needHighNibble = false;
+      }
+      uint8_t code = 0;
+      if (!needHighNibble) {
+        if (fileBufPos >= fileBufLen) {
+          int nRead = hornFile.read(fileBuf, sizeof(fileBuf));
+          if (nRead <= 0) {
+            hornFile.seek(12);
+            nRead = hornFile.read(fileBuf, sizeof(fileBuf));
+            hornSampleIdx = 0;
+            adpcmPred = 0;
+            adpcmIdx = 0;
+          }
+          fileBufLen = (nRead > 0) ? (size_t)nRead : 0;
+          fileBufPos = 0;
+          if (fileBufLen == 0) return 0;
+        }
+        curByte = fileBuf[fileBufPos++];
+        code = curByte & 0x0F;
+        needHighNibble = true;
+      } else {
+        code = (curByte >> 4) & 0x0F;
+        needHighNibble = false;
+      }
+      hornSampleIdx++;
+      return adpcmDecodeNibble(code, adpcmPred, adpcmIdx);
+    };
+
     while (true) {
       bool doStop = false;
       bool doChirp = false;
@@ -94,6 +190,8 @@ private:
       unsigned long startMs = 0;
       uint32_t durMs = 0;
       uint8_t volIdx = 0;
+      uint32_t seqSnap = 0;
+      bool pauseFilesSnap = false;
 
       portENTER_CRITICAL(&audioMux);
       doStop = stopRequested;
@@ -111,10 +209,13 @@ private:
       startMs = trackStartTime;
       durMs = trackDurationMs;
       volIdx = volumeIndex;
+      seqSnap = playSeq;
+      pauseFilesSnap = filesPaused;
       portEXIT_CRITICAL(&audioMux);
 
       if (doStop) {
         phase1 = phase2 = phase3 = 0.0f;
+        closeHornFile();
         writeSilenceCutoff();
       }
 
@@ -123,8 +224,13 @@ private:
       }
 
       if (!active || track == TRACK_NONE || volIdx == 0) {
+        closeHornFile();
         vTaskDelay(pdMS_TO_TICKS(15));
         continue;
+      }
+
+      if (pauseFilesSnap && hornFileOpen) {
+        closeHornFile();
       }
 
       unsigned long elapsed = millis() - startMs;
@@ -134,17 +240,65 @@ private:
         currentTrack = TRACK_NONE;
         portEXIT_CRITICAL(&audioMux);
         phase1 = phase2 = phase3 = 0.0f;
+        closeHornFile();
         writeSilenceCutoff();
         vTaskDelay(pdMS_TO_TICKS(10));
         continue;
       }
 
       float vol = VOLUME_FACTORS[volIdx];
+      bool useCustomHorn = (track == TRACK_GOAL_HORN || track == TRACK_TEST_HORN) &&
+                           customHornReady && !pauseFilesSnap;
+
+      if (useCustomHorn) {
+        if (!hornFileOpen || openedPlaySeq != seqSnap) {
+          closeHornFile();
+          hornFile = LittleFS.open(CUSTOM_HORN_PATH, "r");
+          uint8_t hdr[12];
+          if (hornFile && hornFile.read(hdr, 12) == 12 && memcmp(hdr, "GLH1", 4) == 0) {
+            uint16_t sr = (uint16_t)(hdr[4] | (hdr[5] << 8));
+            uint32_t sc = (uint32_t)(hdr[8] | (hdr[9] << 8) | (hdr[10] << 16) | (hdr[11] << 24));
+            if (sr >= 8000 && sr <= 22050 && sc > 0) {
+              hornFileOpen = true;
+              openedPlaySeq = seqSnap;
+              hornRate = sr;
+              hornSamplesTotal = sc;
+              hornSampleIdx = 0;
+              adpcmPred = 0;
+              adpcmIdx = 0;
+              needHighNibble = false;
+              prevSample = nextAdpcmSample();
+              nextSample = nextAdpcmSample();
+              fracPos = 0.0f;
+            }
+          }
+          if (!hornFileOpen) {
+            closeHornFile();
+            useCustomHorn = false;
+          }
+        }
+      } else if (hornFileOpen) {
+        closeHornFile();
+      }
+
+      float stepRatio = (float)hornRate / sampleRate;
 
       for (size_t i = 0; i < CHUNK_SAMPLES; i++) {
         int16_t sample = 0;
 
-        if (track == TRACK_GOAL_HORN || track == TRACK_TEST_HORN) {
+        if (useCustomHorn) {
+          while (fracPos >= 1.0f) {
+            prevSample = nextSample;
+            nextSample = nextAdpcmSample();
+            fracPos -= 1.0f;
+          }
+          float interp = (float)prevSample + ((float)nextSample - (float)prevSample) * fracPos;
+          float scaled = interp * vol;
+          if (scaled > 32767.0f) scaled = 32767.0f;
+          else if (scaled < -32768.0f) scaled = -32768.0f;
+          sample = (int16_t)scaled;
+          fracPos += stepRatio;
+        } else if (track == TRACK_GOAL_HORN || track == TRACK_TEST_HORN) {
           // Authentic NHL Stadium Air Horn: 285Hz + 356Hz + 440Hz harmonics
           float s1 = sinf(phase1);
           float s2 = sinf(phase2);
@@ -223,6 +377,10 @@ private:
 public:
   AudioEngine() : i2sReady(false),
                   sdReady(false),
+                  fsReady(false),
+                  customHornReady(false),
+                  customHornSize(0),
+                  customHornMs(0),
                   volumeIndex(DEFAULT_VOLUME_IDX),
                   isPlaying(false),
                   currentTrack(TRACK_NONE),
@@ -230,7 +388,31 @@ public:
                   trackDurationMs(0),
                   chirpRequested(false),
                   stopRequested(false),
+                  filesPaused(false),
+                  playSeq(0),
                   audioTaskHandle(nullptr) {}
+
+  void refreshCustomHorn() {
+    customHornReady = false;
+    customHornSize = 0;
+    customHornMs = 0;
+    if (!fsReady || !LittleFS.exists(CUSTOM_HORN_PATH)) return;
+    File f = LittleFS.open(CUSTOM_HORN_PATH, "r");
+    if (!f) return;
+    uint8_t hdr[12];
+    size_t fsz = f.size();
+    if (f.read(hdr, 12) == 12 && memcmp(hdr, "GLH1", 4) == 0 && fsz > 12 && fsz <= CUSTOM_HORN_MAX_BYTES) {
+      uint16_t sr = (uint16_t)(hdr[4] | (hdr[5] << 8));
+      uint16_t dms = (uint16_t)(hdr[6] | (hdr[7] << 8));
+      uint32_t sc = (uint32_t)(hdr[8] | (hdr[9] << 8) | (hdr[10] << 16) | (hdr[11] << 24));
+      if (sr >= 8000 && sr <= 22050 && sc > 0) {
+        customHornReady = true;
+        customHornSize = (uint32_t)fsz;
+        customHornMs = (dms > 0) ? dms : (uint16_t)(((uint64_t)sc * 1000ULL) / sr);
+      }
+    }
+    f.close();
+  }
 
   void begin() {
     Serial.println("[Audio] Initialising MAX98357A I2S Class-D DAC...");
@@ -242,6 +424,15 @@ public:
     } else {
       i2sReady = false;
       Serial.println("[Audio] Failed to initialise I2S interface. Audio output unavailable.");
+    }
+
+    fsReady = LittleFS.begin(true);
+    if (fsReady) {
+      refreshCustomHorn();
+      Serial.printf("[Audio] LittleFS ready (%u / %u KB)%s\n",
+                    (unsigned)(LittleFS.usedBytes() / 1024),
+                    (unsigned)(LittleFS.totalBytes() / 1024),
+                    customHornReady ? " • Custom horn loaded" : "");
     }
 
 #if ENABLE_MICROSD_MODULE
@@ -272,8 +463,21 @@ public:
 
   bool isConnected() const { return i2sReady; }
   bool hasMicroSd() const { return sdReady; }
+  bool isFsReady() const { return fsReady; }
+  bool hasCustomHorn() const { return customHornReady; }
+  uint32_t getCustomHornSize() const { return customHornSize; }
+  uint16_t getCustomHornMs() const { return customHornMs; }
+  size_t getFsUsedBytes() const { return fsReady ? LittleFS.usedBytes() : 0; }
+  size_t getFsTotalBytes() const { return fsReady ? LittleFS.totalBytes() : 0; }
   bool isAudioPlaying() const { return isPlaying; }
   uint8_t getCurrentTrack() const { return (uint8_t)currentTrack; }
+
+  void pauseFiles(bool pause) {
+    portENTER_CRITICAL(&audioMux);
+    filesPaused = pause;
+    portEXIT_CRITICAL(&audioMux);
+    if (pause) delay(30);
+  }
 
   void setVolumeIndex(uint8_t idx) {
     if (idx > 5) idx = 3;
@@ -304,6 +508,7 @@ public:
     trackStartTime = millis();
     isPlaying = true;
     stopRequested = false;
+    playSeq = playSeq + 1;
     portEXIT_CRITICAL(&audioMux);
     Serial.printf("[Audio] Playing track %d for %u ms via MAX98357A\n", (int)track, (unsigned int)durationMs);
   }

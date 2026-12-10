@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.39-beta"
+#define FIRMWARE_VERSION     "1.1.0.40-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 
 // =====================================================
@@ -173,8 +173,13 @@ struct SystemConfig {
   // Companion WLED UDP Sync (DNRGB port 21324)
   bool wled_enabled;
   bool wled_events_only;
-  char wled_host[40];
+  char wled_host[128];
   uint16_t wled_leds;
+
+  // Pre-Game Notifications (ntfy) & Optional Standby Mode
+  bool ntfy_enabled;
+  char ntfy_topic[48];
+  bool ask_before_game;
 
   // Animation Speeds (percentage 25..250, 100 = 1.00x) & OTA Update Channel
   uint8_t anim_speed[ANIM_SPEED_COUNT];
@@ -306,6 +311,9 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.wled_events_only = true;
   cfg.wled_host[0] = '\0';
   cfg.wled_leds = 60;
+  cfg.ntfy_enabled = false;
+  cfg.ntfy_topic[0] = '\0';
+  cfg.ask_before_game = false;
   for (int i = 0; i < ANIM_SPEED_COUNT; i++) {
     cfg.anim_speed[i] = 100;
   }

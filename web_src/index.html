@@ -205,6 +205,14 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
   <div id="tab-live" class="tab-page active">
     <div class="card" id="cardLiveGame">
       <h2><span>🏒 Game Status</span><span style="display:flex; gap:6px; align-items:center;"><span id="liveMutePill" class="pill-info pill-warn" style="display:none;">🔇 MUTED</span><span id="liveModePill" class="pill-info" style="display:none;">LIVE</span></span></h2>
+      <div id="standbyBanner" style="display:none; padding:9px 11px; margin-bottom:10px; border-radius:8px; background:rgba(210,153,34,0.14); border:1px solid rgba(210,153,34,0.4); align-items:center; justify-content:space-between; gap:8px; font-size:0.8rem;">
+        <span id="standbyBannerText">⏸️ Standby Mode</span>
+        <button type="button" id="btnToggleArm" style="flex:none; padding:6px 12px; font-size:0.78rem; font-weight:700;" onclick="toggleDeviceArm()">⚡ Turn On</button>
+      </div>
+      <div id="cheerBanner" style="display:none; padding:8px 11px; margin-bottom:10px; border-radius:8px; background:rgba(46,160,67,0.14); border:1px solid rgba(46,160,67,0.4); align-items:center; justify-content:space-between; gap:8px; font-size:0.8rem;">
+        <span id="cheerBannerText">🎉 Cheering Tonight</span>
+        <button type="button" style="flex:none; padding:5px 10px; font-size:0.76rem;" onclick="setCheerTeam('')">↩️ Primary</button>
+      </div>
       <div id="liveScoreBoard">
         <div class="score-card">
           <div class="team-box"><span class="team-abbrev" id="liveAwayTeam">---</span><span class="team-score" id="liveAwayScore">-</span></div>
@@ -287,6 +295,15 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
         </div>
         <div style="text-align:center;"><a id="upDetNhlLink" href="https://www.nhl.com" target="_blank" style="font-size:0.76rem; color:#58a6ff; text-decoration:none;">View Matchup Preview on NHL.com →</a></div>
       </div>
+    </div>
+
+    <div class="card" id="cardTodayGames">
+      <h2>
+        <span>🗓️ Today's NHL Games</span>
+        <button type="button" id="btnLoadTodayGames" style="flex:none; padding:5px 10px; font-size:0.74rem;" onclick="loadTodayGames()">🔄 Refresh</button>
+      </h2>
+      <div class="helper-text" style="margin-bottom:8px;">Pick any team playing today to cheer for them tonight without changing your saved favourite team.</div>
+      <div id="todayGamesList" style="font-size:0.8rem; color:var(--text-muted);">Tap Refresh to load tonight's slate.</div>
     </div>
 
     <div class="card">
@@ -482,17 +499,17 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
     </div>
 
     <div class="card">
-      <h2><span>🔗 Companion WLED Room Sync</span><span class="pill-info">UDP 21324</span></h2>
+      <h2><span>🔗 Companion WLED Room Sync</span><span class="pill-info">50 FPS • Up to 4</span></h2>
       <label class="checkbox-row">
         <input type="checkbox" id="chkWledEnabled" class="dirty-field">
         <div class="chk-text">
           <span class="chk-title">Stream Real-Time Effects to WLED</span>
-          <span class="chk-desc">Mirrors goal light frames over LAN UDP (DNRGB) and auto-restores WLED 2s after finishing.</span>
+          <span class="chk-desc">Mirrors goal light frames over LAN UDP (DNRGB) to up to 4 WLED controllers at 50 FPS and auto-restores 2s after finishing.</span>
         </div>
       </label>
       <div class="form-group" style="margin-top:10px;">
-        <label for="wledHostInput">WLED IP Address or Hostname</label>
-        <input type="text" id="wledHostInput" class="dirty-field" placeholder="e.g. 192.168.1.50 or wled-room.local" maxlength="39" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+        <label for="wledHostInput">WLED IP Addresses or Hostnames (comma-separated, max 4)</label>
+        <input type="text" id="wledHostInput" class="dirty-field" placeholder="e.g. 192.168.1.50, 192.168.1.51, wled-bar.local" maxlength="127" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
       </div>
       <div class="grid-2">
         <div>
@@ -561,6 +578,29 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
       <div class="form-group speed-row" data-hw="lights">
         <label>Pattern Speed: <strong id="goalSpeedVal" style="color:var(--accent);">1.00×</strong></label>
         <div class="slider-container"><input type="range" id="goalSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
+      </div>
+      <div data-hw="speaker" style="margin:12px 0; padding:11px; background:rgba(255,255,255,0.025); border:1px solid var(--border); border-radius:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <strong style="font-size:0.84rem;">🎺 Custom Goal Horn (Upload from Phone)</strong>
+          <button type="button" id="btnRemoveCustomHorn" style="display:none; flex:none; padding:4px 9px; font-size:0.72rem; background:rgba(230,57,70,0.16); border-color:var(--accent); color:#ffb3b8;" onclick="deleteCustomHorn()">🗑️ Remove</button>
+        </div>
+        <div id="customHornStatus" style="font-size:0.76rem; color:var(--text-muted); margin-bottom:8px;">Using Built-In Arena Synth (16 kHz LittleFS slot available)</div>
+        <input type="file" id="hornAudioFile" accept="audio/*" style="font-size:0.78rem; padding:4px 0; color:var(--text-muted);">
+        <div class="grid-2" style="margin-top:8px; gap:8px;">
+          <div>
+            <label for="hornStartSec" style="font-size:0.74rem;">Start Offset (sec)</label>
+            <input type="number" id="hornStartSec" min="0" max="300" step="0.5" value="0">
+          </div>
+          <div>
+            <label for="hornLenSec" style="font-size:0.74rem;">Clip Length (1–12s)</label>
+            <input type="number" id="hornLenSec" min="1" max="12" step="0.5" value="10">
+          </div>
+        </div>
+        <div class="btn-row" style="margin-top:8px;">
+          <button type="button" onclick="previewSelectedHorn()">▶️ Preview</button>
+          <button type="button" class="primary" id="btnUploadHorn" onclick="uploadCustomHorn()">⬆️ Convert &amp; Upload</button>
+        </div>
+        <div id="hornUploadProgress" style="font-size:0.74rem; color:var(--text-muted); margin-top:6px;"></div>
       </div>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('goal')"><span>👁️ Visualiser Preview</span><span id="arrow-goal">▾</span></button>
       <div class="event-drawer" id="drawer-goal" style="display:none;">
@@ -634,6 +674,21 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('win')"><span>👁️ Visualiser Preview</span><span id="arrow-win">▾</span></button>
       <div class="event-drawer" id="drawer-win" style="display:none;">
         <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-win" width="240" height="170"></canvas><div class="drawer-caption">Game Victory • Championship Rainbow Fanfare</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>📱 Pre-Game Phone Prompt (ntfy) &amp; Auto-Off</span><span class="pill-info">Free Push</span></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkNtfyEnabled" class="dirty-field"><div class="chk-text"><span class="chk-title">Enable Pre-Game Phone Notifications (ntfy)</span><span class="chk-desc">Sends a push alert before puck drop via the free ntfy iOS/Android app.</span></div></label>
+      <label class="checkbox-row"><input type="checkbox" id="chkAskBeforeGame" class="dirty-field"><div class="chk-text"><span class="chk-title">Standby Until Turned On (Auto-Off After Game)</span><span class="chk-desc">Stays dark &amp; quiet until you tap Turn On for tonight's game, then resets to standby after the game ends.</span></div></label>
+      <div class="form-group" style="margin-top:8px;">
+        <label for="ntfyTopicInput">ntfy Topic Name (Subscribe to this in the ntfy app)</label>
+        <div style="display:flex; gap:8px;">
+          <input type="text" id="ntfyTopicInput" class="dirty-field" placeholder="e.g. nhlgl-a1b2c3" maxlength="47" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" style="flex:1;">
+          <button type="button" style="flex:none; padding:8px 11px; font-size:0.78rem;" onclick="copyNtfyTopic()">📋 Copy</button>
+          <button type="button" style="flex:none; padding:8px 11px; font-size:0.78rem;" onclick="sendNtfyTest()">🔔 Test</button>
+        </div>
+        <div class="helper-text">Turn On / Skip buttons in ntfy work while your phone is on home Wi-Fi (or use the Live tab anytime).</div>
       </div>
     </div>
 
@@ -2778,6 +2833,9 @@ function applyConfigToUI(cfg) {
   if (cfg.wledHost !== undefined) document.getElementById('wledHostInput').value = cfg.wledHost || '';
   if (cfg.wledLeds !== undefined) document.getElementById('wledLedsInput').value = cfg.wledLeds || 60;
   if (cfg.wledEventsOnly !== undefined) document.getElementById('wledModeSelect').value = cfg.wledEventsOnly ? '1' : '0';
+  if (cfg.ntfyEnabled !== undefined) document.getElementById('chkNtfyEnabled').checked = !!cfg.ntfyEnabled;
+  if (cfg.ntfyTopic !== undefined) document.getElementById('ntfyTopicInput').value = cfg.ntfyTopic || '';
+  if (cfg.askBeforeGame !== undefined) document.getElementById('chkAskBeforeGame').checked = !!cfg.askBeforeGame;
   if (Array.isArray(cfg.animSpeed)) {
     for (let i = 0; i < 17 && i < cfg.animSpeed.length; i++) {
       animSpeed[i] = Math.max(25, Math.min(250, parseInt(cfg.animSpeed[i], 10) || 100));
@@ -2997,6 +3055,7 @@ function refreshStatus() {
       if (s.system.version) document.getElementById('curVer').textContent = 'v' + s.system.version;
       if (s.system.freeHeap) document.getElementById('diagHeap').textContent = `${Math.round(s.system.freeHeap / 1024)} KB`;
       renderFlashPartitionUI(s.system);
+      renderLiveControlBanners(s.system);
       document.getElementById('diagIp').textContent = s.system.ip || window.location.hostname;
       const rssiEl = document.getElementById('diagRssi');
       if (rssiEl) rssiEl.textContent = s.system.rssi ? `${s.system.rssi} dBm` : (s.system.isApMode ? 'AP Mode' : '--');
@@ -3147,6 +3206,9 @@ document.getElementById('btnSave').onclick = () => {
     wledEventsOnly: document.getElementById('wledModeSelect').value === '1',
     wledHost: (document.getElementById('wledHostInput').value || '').trim(),
     wledLeds: Math.max(1, Math.min(300, parseInt(document.getElementById('wledLedsInput').value, 10) || 60)),
+    ntfyEnabled: !!document.getElementById('chkNtfyEnabled').checked,
+    ntfyTopic: (document.getElementById('ntfyTopicInput').value || '').trim(),
+    askBeforeGame: !!document.getElementById('chkAskBeforeGame').checked,
     animSpeed: animSpeed.slice(0, 17),
     otaBetaChannel: document.getElementById('otaChannelSelect').value === '1',
     ssid: targetSsid,
@@ -3520,6 +3582,277 @@ document.getElementById('btnRestartDevice').onclick = () => {
       setTimeout(() => window.location.reload(), 4500);
     })
     .catch(() => showToast('⚠️ Reboot request failed'));
+};
+
+let currentArmedState = true;
+function renderLiveControlBanners(sys) {
+  if (!sys) return;
+  currentArmedState = (sys.armed !== false);
+  const sb = document.getElementById('standbyBanner');
+  if (sb) {
+    sb.style.display = sys.askBeforeGame ? 'flex' : 'none';
+    const txt = document.getElementById('standbyBannerText');
+    const btn = document.getElementById('btnToggleArm');
+    if (currentArmedState) {
+      sb.style.background = 'rgba(46,160,67,0.14)';
+      sb.style.borderColor = 'rgba(46,160,67,0.4)';
+      if (txt) txt.innerHTML = '🟢 <strong>Armed for Game</strong> (auto-off after Final)';
+      if (btn) btn.textContent = '⏸️ Standby';
+    } else {
+      sb.style.background = 'rgba(210,153,34,0.14)';
+      sb.style.borderColor = 'rgba(210,153,34,0.45)';
+      if (txt) txt.innerHTML = '⏸️ <strong>Standby Mode</strong> (lights &amp; horn paused)';
+      if (btn) btn.textContent = '⚡ Turn On';
+    }
+  }
+  const cb = document.getElementById('cheerBanner');
+  if (cb) {
+    cb.style.display = sys.cheerOverride ? 'flex' : 'none';
+    const ct = document.getElementById('cheerBannerText');
+    if (ct && sys.cheerOverride) {
+      ct.innerHTML = `🎉 Tonight cheering for <strong>${sys.team}</strong> (Primary: ${sys.primaryTeam || '?'})`;
+    }
+  }
+}
+
+window.toggleDeviceArm = function() {
+  const next = !currentArmedState;
+  fetch('/api/arm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ armed: next })
+  }).then(r => r.json()).then(d => {
+    currentArmedState = !!d.armed;
+    showToast(d.armed ? '⚡ Armed for tonight\'s game!' : '⏸️ Switched to Standby');
+    refreshStatus();
+  }).catch(() => showToast('⚠️ Arm toggle failed'));
+};
+
+window.setCheerTeam = function(tm) {
+  fetch('/api/cheer-team', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ team: tm || '' })
+  }).then(r => r.json()).then(d => {
+    showToast(d.cheerOverride ? `🎉 Cheering for ${d.activeTeam} tonight!` : `↩️ Back to ${d.primaryTeam}`);
+    refreshStatus();
+  }).catch(() => showToast('⚠️ Could not switch team'));
+};
+
+window.loadTodayGames = function() {
+  const box = document.getElementById('todayGamesList');
+  const btn = document.getElementById('btnLoadTodayGames');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Loading...'; }
+  if (box) box.textContent = 'Fetching today\'s NHL scoreboard...';
+  fetch('/api/today-games').then(r => r.json()).then(d => {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Refresh'; }
+    const games = (d && Array.isArray(d.games)) ? d.games : [];
+    if (!games.length) {
+      if (box) box.textContent = 'No NHL games scheduled today.';
+      return;
+    }
+    box.innerHTML = '';
+    games.forEach(g => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px; margin-bottom:6px; background:#11141a; border:1px solid var(--border); border-radius:8px;';
+      let sub = g.state || '';
+      if (g.state === 'LIVE' || g.state === 'CRIT') sub = `LIVE P${g.period || 1} ${g.clock || ''} (${g.awayScore}-${g.homeScore})`;
+      else if (g.state === 'FINAL' || g.state === 'OFF') sub = `FINAL (${g.awayScore}-${g.homeScore})`;
+      else if (g.startTimeUTC) {
+        try { sub = new Date(g.startTimeUTC).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); } catch(e) {}
+      }
+      row.innerHTML = `
+        <div style="min-width:0;">
+          <div style="font-weight:700; color:var(--text);">${g.away} @ ${g.home}</div>
+          <div style="font-size:0.72rem; color:var(--text-muted);">${sub}</div>
+        </div>
+        <div style="display:flex; gap:6px; flex:none;">
+          <button type="button" style="padding:5px 9px; font-size:0.74rem; font-weight:700;" onclick="setCheerTeam('${g.away}')">${g.away}</button>
+          <button type="button" style="padding:5px 9px; font-size:0.74rem; font-weight:700;" onclick="setCheerTeam('${g.home}')">${g.home}</button>
+        </div>`;
+      box.appendChild(row);
+    });
+  }).catch(() => {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Refresh'; }
+    if (box) box.textContent = 'Failed to fetch games.';
+  });
+};
+
+window.copyNtfyTopic = function() {
+  const inp = document.getElementById('ntfyTopicInput');
+  if (!inp || !inp.value.trim()) return;
+  copyToClipboard(inp.value.trim()).then(() => showToast('📋 ntfy topic copied!'));
+};
+
+window.sendNtfyTest = function() {
+  const inp = document.getElementById('ntfyTopicInput');
+  const topic = inp ? inp.value.trim() : '';
+  fetch('/api/ntfy-test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ topic })
+  }).then(r => r.json()).then(d => {
+    showToast(d.success ? '🔔 Test ntfy push queued!' : ('⚠️ ' + (d.message || 'Failed')));
+  }).catch(() => showToast('⚠️ ntfy test failed'));
+};
+
+function refreshHornInfo() {
+  fetch('/api/horn-info').then(r => r.json()).then(d => {
+    const st = document.getElementById('customHornStatus');
+    const rm = document.getElementById('btnRemoveCustomHorn');
+    if (!st) return;
+    if (d.hasCustom) {
+      const sec = ((d.durationMs || 0) / 1000).toFixed(1);
+      const kb = Math.round((d.sizeBytes || 0) / 1024);
+      st.innerHTML = `✅ <strong>Custom Horn Active</strong> (${sec}s, ${kb} KB LittleFS)`;
+      if (rm) rm.style.display = 'inline-block';
+    } else {
+      st.textContent = 'Using Built-In Arena Synth (16 kHz LittleFS slot ready)';
+      if (rm) rm.style.display = 'none';
+    }
+  }).catch(() => {});
+}
+refreshHornInfo();
+
+async function decodeAndSliceAudio(file, startSec, lenSec) {
+  const ab = await file.arrayBuffer();
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new Ctx();
+  try {
+    const audioBuf = await ctx.decodeAudioData(ab);
+    const sr = audioBuf.sampleRate;
+    const s0 = Math.max(0, Math.floor(startSec * sr));
+    const maxLen = Math.min(12, Math.max(1, lenSec));
+    const s1 = Math.min(audioBuf.length, s0 + Math.floor(maxLen * sr));
+    const ch0 = audioBuf.getChannelData(0);
+    const ch1 = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : null;
+    const mono = new Float32Array(Math.max(1, s1 - s0));
+    for (let i = 0; i < mono.length; i++) {
+      const a = ch0[s0 + i] || 0;
+      mono[i] = ch1 ? 0.5 * (a + (ch1[s0 + i] || 0)) : a;
+    }
+    return { mono, sampleRate: sr, ctx };
+  } catch (e) {
+    try { await ctx.close(); } catch(_) {}
+    throw e;
+  }
+}
+
+function encodeGlh1Adpcm(monoSrc, srcRate, targetRate) {
+  const durSec = monoSrc.length / srcRate;
+  const outCount = Math.max(1, Math.min(targetRate * 12, Math.round(durSec * targetRate)));
+  const ratio = srcRate / targetRate;
+  const pcm = new Int16Array(outCount);
+  let peak = 0.001;
+  const tmp = new Float32Array(outCount);
+  for (let i = 0; i < outCount; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const f = pos - idx;
+    const a = monoSrc[Math.min(idx, monoSrc.length - 1)];
+    const b = monoSrc[Math.min(idx + 1, monoSrc.length - 1)];
+    const v = a + (b - a) * f;
+    tmp[i] = v;
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+  }
+  const gain = 0.92 / peak;
+  for (let i = 0; i < outCount; i++) {
+    pcm[i] = Math.max(-32768, Math.min(32767, Math.round(tmp[i] * gain * 32767)));
+  }
+
+  const STEP = [7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
+  const IDX = [-1,-1,-1,-1,2,4,6,8];
+  const nBytes = Math.ceil(outCount / 2);
+  const out = new Uint8Array(12 + nBytes);
+  out[0] = 71; out[1] = 76; out[2] = 72; out[3] = 49; // GLH1
+  out[4] = targetRate & 0xFF; out[5] = (targetRate >> 8) & 0xFF;
+  const durMs = Math.round((outCount * 1000) / targetRate);
+  out[6] = durMs & 0xFF; out[7] = (durMs >> 8) & 0xFF;
+  out[8] = outCount & 0xFF; out[9] = (outCount >> 8) & 0xFF;
+  out[10] = (outCount >> 16) & 0xFF; out[11] = (outCount >> 24) & 0xFF;
+
+  let pred = 0, idx = 0;
+  for (let i = 0; i < outCount; i++) {
+    let diff = pcm[i] - pred;
+    let code = 0;
+    if (diff < 0) { code = 8; diff = -diff; }
+    let step = STEP[idx];
+    let delta = step >> 3;
+    if (diff >= step) { code |= 4; diff -= step; delta += step; }
+    if (diff >= (step >> 1)) { code |= 2; diff -= (step >> 1); delta += (step >> 1); }
+    if (diff >= (step >> 2)) { code |= 1; delta += (step >> 2); }
+    pred += (code & 8) ? -delta : delta;
+    pred = Math.max(-32768, Math.min(32767, pred));
+    idx = Math.max(0, Math.min(88, idx + IDX[code & 7]));
+    const bIdx = 12 + (i >> 1);
+    if ((i & 1) === 0) out[bIdx] = code & 0x0F;
+    else out[bIdx] |= ((code & 0x0F) << 4);
+  }
+  return out;
+}
+
+window.previewSelectedHorn = async function() {
+  const inp = document.getElementById('hornAudioFile');
+  const prog = document.getElementById('hornUploadProgress');
+  if (!inp || !inp.files[0]) { if (prog) prog.textContent = 'Select an audio file first.'; return; }
+  const startSec = parseFloat(document.getElementById('hornStartSec').value) || 0;
+  const lenSec = parseFloat(document.getElementById('hornLenSec').value) || 10;
+  try {
+    const { mono, sampleRate, ctx } = await decodeAndSliceAudio(inp.files[0], startSec, lenSec);
+    const buf = ctx.createBuffer(1, mono.length, sampleRate);
+    buf.getChannelData(0).set(mono);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.onended = () => { try { ctx.close(); } catch(_) {} };
+    src.start();
+    if (prog) prog.textContent = `▶️ Previewing ${(mono.length / sampleRate).toFixed(1)}s clip...`;
+  } catch (e) {
+    if (prog) prog.textContent = '❌ Could not decode audio in this browser.';
+  }
+};
+
+window.uploadCustomHorn = async function() {
+  const inp = document.getElementById('hornAudioFile');
+  const prog = document.getElementById('hornUploadProgress');
+  const btn = document.getElementById('btnUploadHorn');
+  if (!inp || !inp.files[0]) { if (prog) prog.textContent = 'Select an audio file first.'; return; }
+  const startSec = parseFloat(document.getElementById('hornStartSec').value) || 0;
+  const lenSec = parseFloat(document.getElementById('hornLenSec').value) || 10;
+  if (btn) btn.disabled = true;
+  if (prog) prog.textContent = '⏳ Decoding & compressing to 16 kHz ADPCM...';
+  try {
+    const { mono, sampleRate, ctx } = await decodeAndSliceAudio(inp.files[0], startSec, lenSec);
+    try { await ctx.close(); } catch(_) {}
+    let packed = encodeGlh1Adpcm(mono, sampleRate, 16000);
+    if (packed.length > 102000) packed = encodeGlh1Adpcm(mono, sampleRate, 12000);
+    const fd = new FormData();
+    fd.append('horn', new Blob([packed], { type: 'application/octet-stream' }), 'horn.adpcm');
+    if (prog) prog.textContent = `⬆️ Uploading ${Math.round(packed.length / 1024)} KB...`;
+    const r = await fetch('/api/horn-upload', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (d.success) {
+      if (prog) prog.textContent = `✅ Uploaded (${Math.round(d.sizeBytes / 1024)} KB)!`;
+      showToast('🎺 Custom goal horn saved!');
+      refreshHornInfo();
+    } else {
+      if (prog) prog.textContent = '❌ ' + (d.error || 'Upload failed');
+    }
+  } catch (e) {
+    if (prog) prog.textContent = '❌ Audio decode/upload failed.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+window.deleteCustomHorn = function() {
+  fetch('/api/horn-delete', { method: 'POST' })
+    .then(r => r.json())
+    .then(() => {
+      showToast('🎺 Reverted to built-in synth horn');
+      refreshHornInfo();
+    }).catch(() => {});
 };
 </script>
 </body>
