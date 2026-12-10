@@ -50,9 +50,9 @@ body {
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }
 .nav-tab {
-  flex: 1; padding: 9px 4px; font-size: 0.78rem; font-weight: 700; text-align: center; background: transparent; border: none;
-  color: var(--text-muted); border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px;
-  transition: all 0.2s ease; touch-action: manipulation; user-select: none; -webkit-user-select: none; position: relative;
+  flex: 1; padding: 8px 2px; font-size: 0.71rem; font-weight: 700; text-align: center; background: transparent; border: none;
+  color: var(--text-muted); border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  transition: all 0.2s ease; touch-action: manipulation; user-select: none; -webkit-user-select: none; position: relative; min-width: 0;
 }
 .nav-tab .tab-icon { font-size: 1.05rem; pointer-events: none; position: relative; display: inline-flex; align-items: center; justify-content: center; }
 .nav-dot { display: none; position: absolute; top: -2px; right: -6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
@@ -197,6 +197,7 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
     <button type="button" class="nav-tab active" data-tab="live"><span class="tab-icon">🚨</span><span>Live</span></button>
     <button type="button" class="nav-tab" data-tab="lights" data-hw="lights"><span class="tab-icon">💡</span><span>Lights</span></button>
     <button type="button" class="nav-tab" data-tab="events"><span class="tab-icon">⚡</span><span>Events</span></button>
+    <button type="button" class="nav-tab" data-tab="sounds" data-hw="speaker"><span class="tab-icon">🔊</span><span>Sounds</span></button>
     <button type="button" class="nav-tab" data-tab="sync"><span class="tab-icon">📺</span><span>Sync</span></button>
     <button type="button" class="nav-tab" data-tab="system"><span class="tab-icon">⚙️<span id="navUpdateDot" class="nav-dot"></span></span><span>System</span></button>
   </nav>
@@ -295,11 +296,15 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
         </div>
         <div style="text-align:center;"><a id="upDetNhlLink" href="https://www.nhl.com" target="_blank" style="font-size:0.76rem; color:#58a6ff; text-decoration:none;">View Matchup Preview on NHL.com →</a></div>
       </div>
+      <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:0.78rem;">
+        <label for="postGameDelayInput" style="margin:0; font-size:0.78rem; color:var(--text-muted);">Advance after Final (min)</label>
+        <input type="number" id="postGameDelayInput" class="dirty-field" min="0" max="60" value="10" style="width:74px; padding:6px 8px; text-align:center; font-size:0.84rem;">
+      </div>
     </div>
 
     <div class="card" id="cardTodayGames">
       <h2>
-        <span>🗓️ Today's NHL Games</span>
+        <span>🗓️ Today's NHL Games <small id="todayGamesDatePill" style="font-weight:500; font-size:0.7rem; color:var(--text-muted);"></small></span>
         <button type="button" id="btnLoadTodayGames" style="flex:none; padding:5px 10px; font-size:0.74rem;" onclick="loadTodayGames()">🔄 Refresh</button>
       </h2>
       <div class="helper-text" style="margin-bottom:8px;">Pick any team playing today to cheer for them tonight without changing your saved favourite team.</div>
@@ -328,6 +333,10 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
       <div class="form-group" data-hw="display">
         <label>Display Brightness (Software Dim): <span id="dispBrightVal">86%</span></label>
         <div class="slider-container"><input type="range" id="dispBrightSlider" min="20" max="255" value="220"></div>
+        <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <span style="font-size:0.76rem; color:var(--text-muted);">Round LCD Panel (Software On/Off):</span>
+          <button type="button" id="btnDisplayPowerQuick" style="flex:none; padding:6px 12px; font-size:0.76rem;" onclick="toggleDisplayPower()">📺 Display: ON</button>
+        </div>
       </div>
       <div class="helper-text">⚡ Brightness, volume, team, and delay changes save automatically to flash.</div>
     </div>
@@ -489,6 +498,9 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
           <option value="6">🌌 Northern Lights (Aurora)</option>
           <option value="7">🔥 Yule Fire (Rising Embers)</option>
           <option value="8">❄️ Snowfall (Ice Drift)</option>
+          <option value="9">🧊 Ice Waves (Pacifica)</option>
+          <option value="10">🌈 Colorwaves / Plasma</option>
+          <option value="11">☄️ Meteor Rain</option>
         </select>
         <div class="helper-text">Lighting style when no game event or alignment test is active.</div>
       </div>
@@ -498,30 +510,29 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
       </div>
     </div>
 
-    <div class="card">
-      <h2><span>🔗 Companion WLED Room Sync</span><span class="pill-info">50 FPS • Up to 4</span></h2>
-      <label class="checkbox-row">
-        <input type="checkbox" id="chkWledEnabled" class="dirty-field">
-        <div class="chk-text">
-          <span class="chk-title">Stream Real-Time Effects to WLED</span>
-          <span class="chk-desc">Mirrors goal light frames over LAN UDP (DNRGB) to up to 4 WLED controllers at 50 FPS and auto-restores 2s after finishing.</span>
-        </div>
-      </label>
-      <div class="form-group" style="margin-top:10px;">
-        <label for="wledHostInput">WLED IP Addresses or Hostnames (comma-separated, max 4)</label>
-        <input type="text" id="wledHostInput" class="dirty-field" placeholder="e.g. 192.168.1.50, 192.168.1.51, wled-bar.local" maxlength="127" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+    <div class="card" data-hw="display">
+      <h2><span>📺 Display Power &amp; Sleep Policy</span><span id="dispSleepBadge" class="pill-info">Active</span></h2>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
+        <div style="font-size:0.78rem; color:var(--text-muted); flex:1;">Software sleep (`DISPOFF + SLPIN`) turns LCD pixels off instantly. Note: 7-pin GC9A01 modules keep the LED backlight softly lit unless hardware-switched.</div>
+        <button type="button" id="btnDisplayPowerLights" style="flex:none; padding:8px 12px; font-size:0.78rem;" onclick="toggleDisplayPower()">📺 Display: ON</button>
       </div>
-      <div class="grid-2">
+      <div class="form-group">
+        <label for="dispSleepPolicySelect">Auto-Sleep Schedule Policy</label>
+        <select id="dispSleepPolicySelect" class="dirty-field">
+          <option value="0">🔆 Always On</option>
+          <option value="1">🏒 Game Day Only (Sleep on Off-Days)</option>
+          <option value="2">🔴 Active Game Only (Pregame &amp; Live)</option>
+          <option value="3">🌙 Night Quiet Hours (NTP Schedule)</option>
+        </select>
+      </div>
+      <div id="grpQuietHours" class="grid-2" style="display:none;">
         <div>
-          <label for="wledLedsInput">WLED LED Count</label>
-          <input type="number" id="wledLedsInput" class="dirty-field" min="1" max="300" value="60">
+          <label for="dispQuietStart">Sleep From Hour (0–23)</label>
+          <input type="number" id="dispQuietStart" class="dirty-field" min="0" max="23" value="23">
         </div>
         <div>
-          <label for="wledModeSelect">Sync Trigger Mode</label>
-          <select id="wledModeSelect" class="dirty-field">
-            <option value="1">🚨 Events &amp; Alerts Only</option>
-            <option value="0">🌙 Always Mirror (Idle + Events)</option>
-          </select>
+          <label for="dispQuietEnd">Wake At Hour (0–23)</label>
+          <input type="number" id="dispQuietEnd" class="dirty-field" min="0" max="23" value="8">
         </div>
       </div>
     </div>
@@ -529,79 +540,57 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
 
   <!-- ==================== TAB 3: EVENTS & SIMULATOR ==================== -->
   <div id="tab-events" class="tab-page">
-    <div class="helper-text">Configure actions and visual effects for every game event. Tap any visualiser drawer to preview its effect on your selected LED layout.</div>
+    <div class="helper-text">Configure lights, sound, volume, display, speed, visualiser, and 1-tap test for every event. Upload custom audio on the Sounds tab.</div>
 
     <div class="card">
-      <h2><span>🚨 Favourite Team Goal</span><span style="font-size:0.72rem; color:var(--success); font-weight:700;">Always Active</span></h2>
-      <div class="form-group">
+      <h2><span>🚨 Favourite Team Goal</span><button type="button" style="flex:none; padding:4px 10px; font-size:0.74rem;" onclick="testSingleEvent('goal')">🧪 Test</button></h2>
+      <label class="checkbox-row" data-hw="lights"><input type="checkbox" id="chkGoalLights" class="dirty-field" checked><div class="chk-text"><span class="chk-title">💡 Trigger Lights</span><span class="chk-desc">Light up the dome &amp; WLED controllers when your team scores.</span></div></label>
+      <div class="form-group" data-hw="lights">
         <label for="effectSelect">Celebration Light Pattern</label>
         <select id="effectSelect" class="dirty-field">
-          <option value="0">🚨 Rotating Halogen Beacon (Classic Revolving Reflector)</option>
-          <option value="1">⚡ High-Speed Arena Strobe (Stadium Flash)</option>
-          <option value="2">🌊 Team Colour Breathe (Pulsing Unison Glow)</option>
-          <option value="3">🚔 Dual Siren Flasher (Emergency Wig-Wag)</option>
-          <option value="4">❤️ Heartbeat Pulse (Urgent Goal Surge)</option>
+          <option value="0">🚨 Rotating Halogen Beacon (Classic Reflector)</option>
+          <option value="1">⚡ High-Speed Arena Strobe</option>
+          <option value="2">🌊 Team Colour Breathe</option>
+          <option value="3">🚔 Dual Siren Flasher</option>
+          <option value="4">❤️ Heartbeat Pulse</option>
+          <option value="5">🎠 Theater Chase Marquee</option>
+          <option value="6">🎆 Sparkle / Fireworks</option>
+          <option value="7">🔴 Larson Scanner</option>
         </select>
       </div>
-      <div id="grpBeaconOpts" class="align-box" style="margin-top:0; margin-bottom:14px;" data-hw="lights">
-        <div class="form-group" style="margin-bottom:10px;">
+      <div id="grpBeaconOpts" class="align-box" style="margin-top:0; margin-bottom:12px;" data-hw="lights">
+        <div class="form-group" style="margin-bottom:8px;">
           <label for="beaconProfileSelect">Halogen Fade Profile</label>
           <select id="beaconProfileSelect" class="dirty-field">
             <option value="0">🔆 Classic Halogen (Smooth In, Trailing Out)</option>
             <option value="1">🌊 Symmetric Smooth (Equal Fade In &amp; Out)</option>
             <option value="2">☄️ Sharp Tail (Snap-On, Long Fade-Off)</option>
           </select>
-          <div class="helper-text">Controls how adjacent corners crossfade so 4 vertical strips sweep smoothly like a rotating reflector.</div>
         </div>
         <label class="checkbox-row" style="margin:0;">
           <input type="checkbox" id="chkBeaconDual" class="dirty-field">
-          <div class="chk-text">
-            <span class="chk-title">🪞 Dual Opposed Reflectors (180°)</span>
-            <span class="chk-desc">Sweeps two opposing beams 180° apart instead of one single mirror.</span>
-          </div>
+          <div class="chk-text"><span class="chk-title">🪞 Dual Opposed Reflectors (180°)</span></div>
         </label>
       </div>
-      <div class="form-group">
+      <div class="form-group" data-hw="lights">
         <label class="checkbox-row" style="margin:0;">
           <input type="checkbox" id="chkGoalClassicRed" class="dirty-field">
-          <div class="chk-text">
-            <span class="chk-title">🔴 Use Classic Stadium Red</span>
-            <span class="chk-desc">Illuminates in traditional red instead of primary franchise team colours.</span>
-          </div>
+          <div class="chk-text"><span class="chk-title">🔴 Use Classic Stadium Red</span><span class="chk-desc">Traditional red instead of primary franchise team colour.</span></div>
         </label>
       </div>
       <div class="form-group">
         <label>Celebration Duration: <span id="hornVal">12s</span></label>
         <div class="slider-container"><input type="range" id="hornSlider" class="dirty-field" min="5" max="30" value="12"></div>
-        <div class="helper-text">Duration of both light celebration and goal horn audio per goal.</div>
       </div>
       <div class="form-group speed-row" data-hw="lights">
         <label>Pattern Speed: <strong id="goalSpeedVal" style="color:var(--accent);">1.00×</strong></label>
         <div class="slider-container"><input type="range" id="goalSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
       </div>
-      <div data-hw="speaker" style="margin:12px 0; padding:11px; background:rgba(255,255,255,0.025); border:1px solid var(--border); border-radius:10px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-          <strong style="font-size:0.84rem;">🎺 Custom Goal Horn (Upload from Phone)</strong>
-          <button type="button" id="btnRemoveCustomHorn" style="display:none; flex:none; padding:4px 9px; font-size:0.72rem; background:rgba(230,57,70,0.16); border-color:var(--accent); color:#ffb3b8;" onclick="deleteCustomHorn()">🗑️ Remove</button>
-        </div>
-        <div id="customHornStatus" style="font-size:0.76rem; color:var(--text-muted); margin-bottom:8px;">Using Built-In Arena Synth (16 kHz LittleFS slot available)</div>
-        <input type="file" id="hornAudioFile" accept="audio/*" style="font-size:0.78rem; padding:4px 0; color:var(--text-muted);">
-        <div class="grid-2" style="margin-top:8px; gap:8px;">
-          <div>
-            <label for="hornStartSec" style="font-size:0.74rem;">Start Offset (sec)</label>
-            <input type="number" id="hornStartSec" min="0" max="300" step="0.5" value="0">
-          </div>
-          <div>
-            <label for="hornLenSec" style="font-size:0.74rem;">Clip Length (1–12s)</label>
-            <input type="number" id="hornLenSec" min="1" max="12" step="0.5" value="10">
-          </div>
-        </div>
-        <div class="btn-row" style="margin-top:8px;">
-          <button type="button" onclick="previewSelectedHorn()">▶️ Preview</button>
-          <button type="button" class="primary" id="btnUploadHorn" onclick="uploadCustomHorn()">⬆️ Convert &amp; Upload</button>
-        </div>
-        <div id="hornUploadProgress" style="font-size:0.74rem; color:var(--text-muted); margin-top:6px;"></div>
+      <div class="grid-2" data-hw="speaker" style="margin-top:8px;">
+        <div><label for="selGoalSound">🔊 Sound</label><select id="selGoalSound" class="dirty-field sound-select"></select></div>
+        <div><label for="selGoalVol">Volume</label><select id="selGoalVol" class="dirty-field vol-select"></select></div>
       </div>
+      <label class="checkbox-row" data-hw="display" style="margin-top:10px;"><input type="checkbox" id="chkGoalDisplay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">📺 Show GOAL! Splash on Display</span></div></label>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('goal')"><span>👁️ Visualiser Preview</span><span id="arrow-goal">▾</span></button>
       <div class="event-drawer" id="drawer-goal" style="display:none;">
         <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-goal" width="240" height="170"></canvas><div class="drawer-caption" id="cap-goal">Live Goal Celebration</div></div>
@@ -609,71 +598,120 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
     </div>
 
     <div class="card">
-      <h2><span>🥅 Opponent Goal Alert</span></h2>
+      <h2><span>🥅 Opponent Goal Alert</span><button type="button" style="flex:none; padding:4px 10px; font-size:0.74rem;" onclick="testSingleEvent('opponent')">🧪 Test</button></h2>
       <label class="checkbox-row"><input type="checkbox" id="chkOpponent" class="dirty-field"><div class="chk-text"><span class="chk-title">Enable Opponent Goal Alert</span><span class="chk-desc">Triggers alert when the opposing team scores.</span></div></label>
-      <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkOpponentSound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Warning Audio Tone</span><span class="chk-desc">Play descending low warning tone when opponent scores.</span></div></label>
+      <label class="checkbox-row" data-hw="lights"><input type="checkbox" id="chkOppLights" class="dirty-field" checked><div class="chk-text"><span class="chk-title">💡 Trigger Lights</span></div></label>
+      <div class="grid-2" data-hw="lights" style="margin-bottom:8px;">
+        <div><label for="selOppEffect">Light Effect</label><select id="selOppEffect" class="dirty-field ev-fx-select" data-native="Amber Strobe"></select></div>
+        <div><label for="selOppColor">Colour Theme</label><select id="selOppColor" class="dirty-field"><option value="0">🟠 Subdued Amber</option><option value="1">🔴 Red Warning</option></select></div>
+      </div>
       <div class="form-group speed-row" data-hw="lights">
-        <label>Flash Speed: <strong id="oppSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <label>Effect Speed: <strong id="oppSpeedVal" style="color:var(--accent);">1.00×</strong></label>
         <div class="slider-container"><input type="range" id="oppSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
       </div>
+      <div class="grid-2" data-hw="speaker" style="margin-top:8px;">
+        <div><label for="selOppSound">🔊 Sound</label><select id="selOppSound" class="dirty-field sound-select"></select></div>
+        <div><label for="selOppVol">Volume</label><select id="selOppVol" class="dirty-field vol-select"></select></div>
+      </div>
+      <label class="checkbox-row" data-hw="display" style="margin-top:10px;"><input type="checkbox" id="chkOppDisplay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">📺 Show OPP GOAL on Display</span></div></label>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('opponent')"><span>👁️ Visualiser Preview</span><span id="arrow-opponent">▾</span></button>
       <div class="event-drawer" id="drawer-opponent" style="display:none;">
-        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-opponent" width="240" height="170"></canvas><div class="drawer-caption">Opponent Goal • Amber Warning Strobe</div></div>
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-opponent" width="240" height="170"></canvas><div class="drawer-caption">Opponent Goal Preview</div></div>
       </div>
     </div>
 
     <div class="card">
-      <h2><span>⚡ Power Play Awarded</span></h2>
-      <label class="checkbox-row"><input type="checkbox" id="chkPowerPlay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Power Play Alert</span><span class="chk-desc">Detects live man-advantage via NHL situationCode for a golden chase animation.</span></div></label>
-      <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkPowerPlaySound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Arena Charge Chime</span><span class="chk-desc">Play uplifting stadium charge chime for power play.</span></div></label>
+      <h2><span>⚡ Power Play Awarded</span><button type="button" style="flex:none; padding:4px 10px; font-size:0.74rem;" onclick="testSingleEvent('powerplay')">🧪 Test</button></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkPowerPlay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Power Play Alert</span><span class="chk-desc">Triggers on favourite-team man advantage (broadcast TV-synced).</span></div></label>
+      <label class="checkbox-row" data-hw="lights"><input type="checkbox" id="chkPpLights" class="dirty-field" checked><div class="chk-text"><span class="chk-title">💡 Trigger Lights</span></div></label>
+      <div class="grid-2" data-hw="lights" style="margin-bottom:8px;">
+        <div><label for="selPpEffect">Light Effect</label><select id="selPpEffect" class="dirty-field ev-fx-select" data-native="Golden Wave"></select></div>
+        <div><label for="selPpColor">Colour Theme</label><select id="selPpColor" class="dirty-field"><option value="0">💛 Vibrant Gold</option><option value="1">🏒 Team Colours</option></select></div>
+      </div>
       <div class="form-group speed-row" data-hw="lights">
-        <label>Chase Speed: <strong id="ppSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <label>Effect Speed: <strong id="ppSpeedVal" style="color:var(--accent);">1.00×</strong></label>
         <div class="slider-container"><input type="range" id="ppSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
       </div>
+      <div class="grid-2" data-hw="speaker" style="margin-top:8px;">
+        <div><label for="selPpSound">🔊 Sound</label><select id="selPpSound" class="dirty-field sound-select"></select></div>
+        <div><label for="selPpVol">Volume</label><select id="selPpVol" class="dirty-field vol-select"></select></div>
+      </div>
+      <label class="checkbox-row" data-hw="display" style="margin-top:10px;"><input type="checkbox" id="chkPpDisplay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">📺 Show POWER PLAY on Display</span></div></label>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('powerplay')"><span>👁️ Visualiser Preview</span><span id="arrow-powerplay">▾</span></button>
       <div class="event-drawer" id="drawer-powerplay" style="display:none;">
-        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-powerplay" width="240" height="170"></canvas><div class="drawer-caption">Power Play • Golden Man-Advantage Chase</div></div>
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-powerplay" width="240" height="170"></canvas><div class="drawer-caption">Power Play Preview</div></div>
       </div>
     </div>
 
     <div class="card">
-      <h2><span>🚨 Period End & Start Buzzer</span></h2>
-      <label class="checkbox-row"><input type="checkbox" id="chkBuzzer" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Period Buzzer Alert</span><span class="chk-desc">Flashes arena lighting at period transitions and intermissions.</span></div></label>
-      <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkBuzzerSound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Authentic Arena Buzzer (120Hz/360Hz)</span><span class="chk-desc">Sounds arena horn at period end/start.</span></div></label>
+      <h2><span>🚨 Period End &amp; Start Buzzer</span><button type="button" style="flex:none; padding:4px 10px; font-size:0.74rem;" onclick="testSingleEvent('buzzer')">🧪 Test</button></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkBuzzer" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Period Buzzer Alert</span><span class="chk-desc">Alerts at period transitions and start of intermissions.</span></div></label>
+      <label class="checkbox-row" data-hw="lights"><input type="checkbox" id="chkBuzzerLights" class="dirty-field" checked><div class="chk-text"><span class="chk-title">💡 Trigger Lights</span></div></label>
+      <div class="grid-2" data-hw="lights" style="margin-bottom:8px;">
+        <div><label for="selBuzzerEffect">Light Effect</label><select id="selBuzzerEffect" class="dirty-field ev-fx-select" data-native="Arena Buzzer Strobe"></select></div>
+        <div><label for="selBuzzerColor">Colour Theme</label><select id="selBuzzerColor" class="dirty-field"><option value="0">🔴 Classic Red</option><option value="1">🏒 Team Colours</option></select></div>
+      </div>
       <div class="form-group speed-row" data-hw="lights">
-        <label>Strobe Speed: <strong id="buzzSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <label>Effect Speed: <strong id="buzzSpeedVal" style="color:var(--accent);">1.00×</strong></label>
         <div class="slider-container"><input type="range" id="buzzSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
       </div>
+      <div class="grid-2" data-hw="speaker" style="margin-top:8px;">
+        <div><label for="selBuzzerSound">🔊 Sound</label><select id="selBuzzerSound" class="dirty-field sound-select"></select></div>
+        <div><label for="selBuzzerVol">Volume</label><select id="selBuzzerVol" class="dirty-field vol-select"></select></div>
+      </div>
+      <label class="checkbox-row" data-hw="display" style="margin-top:10px;"><input type="checkbox" id="chkBuzzerDisplay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">📺 Show PERIOD BUZZER on Display</span></div></label>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('buzzer')"><span>👁️ Visualiser Preview</span><span id="arrow-buzzer">▾</span></button>
       <div class="event-drawer" id="drawer-buzzer" style="display:none;">
-        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-buzzer" width="240" height="170"></canvas><div class="drawer-caption">Period Buzzer • Arena Strobe</div></div>
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-buzzer" width="240" height="170"></canvas><div class="drawer-caption">Period Buzzer Preview</div></div>
       </div>
     </div>
 
-    <div class="card" data-hw="lights">
-      <h2><span>☕ Relaxed Intermission Glow</span></h2>
-      <label class="checkbox-row"><input type="checkbox" id="chkIntermission" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Intermission Glow</span><span class="chk-desc">Automatically switches to calm team/ice breathing during intermissions.</span></div></label>
-      <div class="form-group speed-row">
+    <div class="card">
+      <h2><span>☕ Relaxed Intermission Glow</span><button type="button" style="flex:none; padding:4px 10px; font-size:0.74rem;" onclick="testSingleEvent('intermission')">🧪 Test</button></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkIntermission" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Intermission Lighting</span><span class="chk-desc">Automatically dims/calms lights during intermissions.</span></div></label>
+      <div class="form-group" data-hw="lights">
+        <label for="selIntermStyle">Intermission Light Style</label>
+        <select id="selIntermStyle" class="dirty-field">
+          <option value="0">🌊 Calm Team + Ice Breathe</option>
+          <option value="1">💡 Dim Solid Team/Ice Glow</option>
+          <option value="2">🌑 Dark Off During Intermission</option>
+        </select>
+      </div>
+      <div class="form-group speed-row" data-hw="lights">
         <label>Glow Speed: <strong id="intermSpeedVal" style="color:var(--accent);">1.00×</strong></label>
         <div class="slider-container"><input type="range" id="intermSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
       </div>
+      <div class="grid-2" data-hw="speaker" style="margin-top:8px;">
+        <div><label for="selIntermSound">🔊 Sound (Optional)</label><select id="selIntermSound" class="dirty-field sound-select"></select></div>
+        <div><label for="selIntermVol">Volume</label><select id="selIntermVol" class="dirty-field vol-select"></select></div>
+      </div>
+      <label class="checkbox-row" data-hw="display" style="margin-top:10px;"><input type="checkbox" id="chkIntermDisplay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">📺 Keep Display Awake in Intermission</span></div></label>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('intermission')"><span>👁️ Visualiser Preview</span><span id="arrow-intermission">▾</span></button>
       <div class="event-drawer" id="drawer-intermission" style="display:none;">
-        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-intermission" width="240" height="170"></canvas><div class="drawer-caption">Intermission • Calm Ice & Team Glow</div></div>
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-intermission" width="240" height="170"></canvas><div class="drawer-caption">Intermission Preview</div></div>
       </div>
     </div>
 
     <div class="card">
-      <h2><span>🏆 Game Victory Fanfare</span></h2>
-      <label class="checkbox-row"><input type="checkbox" id="chkWin" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Victory Fanfare</span><span class="chk-desc">Rainbow celebration when your team wins (`FINAL`).</span></div></label>
-      <label class="checkbox-row" data-hw="speaker"><input type="checkbox" id="chkWinSound" class="dirty-field" checked><div class="chk-text"><span class="chk-title">🔊 Victory Horn & Fanfare</span><span class="chk-desc">Play celebratory championship fanfare audio.</span></div></label>
+      <h2><span>🏆 Game Victory Fanfare</span><button type="button" style="flex:none; padding:4px 10px; font-size:0.74rem;" onclick="testSingleEvent('win')">🧪 Test</button></h2>
+      <label class="checkbox-row"><input type="checkbox" id="chkWin" class="dirty-field" checked><div class="chk-text"><span class="chk-title">Enable Victory Fanfare</span><span class="chk-desc">Extended celebration when your team wins (`FINAL`).</span></div></label>
+      <label class="checkbox-row" data-hw="lights"><input type="checkbox" id="chkWinLights" class="dirty-field" checked><div class="chk-text"><span class="chk-title">💡 Trigger Lights</span></div></label>
+      <div class="form-group" data-hw="lights">
+        <label for="selWinEffect">Victory Light Effect</label>
+        <select id="selWinEffect" class="dirty-field ev-fx-select" data-native="Rainbow Wheel"></select>
+      </div>
       <div class="form-group speed-row" data-hw="lights">
-        <label>Rainbow Speed: <strong id="winSpeedVal" style="color:var(--accent);">1.00×</strong></label>
+        <label>Effect Speed: <strong id="winSpeedVal" style="color:var(--accent);">1.00×</strong></label>
         <div class="slider-container"><input type="range" id="winSpeedSlider" class="dirty-field" min="25" max="250" step="5" value="100"></div>
       </div>
+      <div class="grid-2" data-hw="speaker" style="margin-top:8px;">
+        <div><label for="selWinSound">🔊 Sound</label><select id="selWinSound" class="dirty-field sound-select"></select></div>
+        <div><label for="selWinVol">Volume</label><select id="selWinVol" class="dirty-field vol-select"></select></div>
+      </div>
+      <label class="checkbox-row" data-hw="display" style="margin-top:10px;"><input type="checkbox" id="chkWinDisplay" class="dirty-field" checked><div class="chk-text"><span class="chk-title">📺 Show WIN! Splash on Display</span></div></label>
       <button type="button" class="btn-toggle-drawer" onclick="toggleEventDrawer('win')"><span>👁️ Visualiser Preview</span><span id="arrow-win">▾</span></button>
       <div class="event-drawer" id="drawer-win" style="display:none;">
-        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-win" width="240" height="170"></canvas><div class="drawer-caption">Game Victory • Championship Rainbow Fanfare</div></div>
+        <div class="ring-preview-container"><canvas class="event-canvas" id="canvas-win" width="240" height="170"></canvas><div class="drawer-caption">Game Victory Preview</div></div>
       </div>
     </div>
 
@@ -701,7 +739,7 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
           <option value="goal">🚨 Favourite Team Goal</option>
           <option value="opponent">🥅 Opponent Goal Alert</option>
           <option value="powerplay">⚡ Power Play Awarded</option>
-          <option value="buzzer">🚨 Period End & Start Buzzer</option>
+          <option value="buzzer">🚨 Period End &amp; Start Buzzer</option>
           <option value="intermission">☕ Relaxed Intermission Glow</option>
           <option value="win">🏆 Game Victory Fanfare</option>
         </select>
@@ -714,6 +752,9 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
           <option value="2">🌊 Team Colour Breathe</option>
           <option value="3">🚔 Dual Siren Flasher</option>
           <option value="4">❤️ Heartbeat Pulse</option>
+          <option value="5">🎠 Theater Chase Marquee</option>
+          <option value="6">🎆 Sparkle / Fireworks</option>
+          <option value="7">🔴 Larson Scanner</option>
         </select>
       </div>
       <div class="form-group">
@@ -728,6 +769,78 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
         <button type="button" id="btnRunSimTest" class="primary">▶️ Trigger Event Test</button>
         <button type="button" id="btnStopSimTest" style="background:rgba(230,57,70,0.15); border-color:var(--accent); color:#fff; flex:0.7;">⏹️ Stop / Idle</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== TAB 3B: SOUNDS LIBRARY & CUSTOM CLIPS ==================== -->
+  <div id="tab-sounds" class="tab-page">
+    <div class="card">
+      <h2><span>💾 Onboard Flash Audio Storage</span><span id="soundsFsBadge" class="pill-info">-- / -- KB</span></h2>
+      <div style="background:var(--border); border-radius:6px; height:8px; overflow:hidden; margin-bottom:8px;">
+        <div id="soundsFsBar" style="background:var(--success); height:100%; width:0%; transition:width 0.3s ease;"></div>
+      </div>
+      <div class="helper-text">Store up to 4 trimmed custom clips in LittleFS (`11 kHz` stretches storage to ~20s across slots; a future V3 MicroSD card expands capacity to gigabytes). Assign any clip per-event on the Events tab.</div>
+    </div>
+
+    <div class="card">
+      <h2><span>🎚️ My Uploaded Sound Slots (1–4)</span><button type="button" style="flex:none; padding:4px 10px; font-size:0.74rem;" onclick="stopSoundPreview()">⏹️ Stop</button></h2>
+      <div id="customSoundSlotsList" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
+
+      <div style="padding:12px; background:rgba(255,255,255,0.025); border:1px solid var(--border); border-radius:10px;">
+        <div style="font-weight:700; font-size:0.84rem; margin-bottom:10px;">⬆️ Trim, Convert &amp; Upload Audio Clip</div>
+        <div class="grid-2" style="margin-bottom:8px;">
+          <div>
+            <label for="uploadSlotSelect">Target Slot</label>
+            <select id="uploadSlotSelect">
+              <option value="0">Custom Slot 1</option>
+              <option value="1">Custom Slot 2</option>
+              <option value="2">Custom Slot 3</option>
+              <option value="3">Custom Slot 4</option>
+            </select>
+          </div>
+          <div>
+            <label for="uploadSoundName">Clip Name</label>
+            <input type="text" id="uploadSoundName" placeholder="e.g. Team Goal Horn" maxlength="23">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="hornAudioFile">Choose Audio File (MP3 / WAV / M4A / OGG)</label>
+          <input type="file" id="hornAudioFile" accept="audio/*" style="font-size:0.8rem; padding:4px 0; color:var(--text-muted);">
+        </div>
+        <div class="grid-2" style="margin-bottom:8px;">
+          <div>
+            <label for="hornStartSec">Start Offset (sec)</label>
+            <input type="number" id="hornStartSec" min="0" max="300" step="0.5" value="0">
+          </div>
+          <div>
+            <label for="hornLenSec">Clip Length (1–12s)</label>
+            <input type="number" id="hornLenSec" min="1" max="12" step="0.5" value="8">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="uploadSampleRate">Encoding Quality</label>
+          <select id="uploadSampleRate">
+            <option value="16000">🎵 16 kHz Standard (~8 KB/s • Crisp Horn)</option>
+            <option value="11025">💾 11 kHz Compact (~5.5 KB/s • Fit More Clips)</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button type="button" onclick="previewSelectedHorn()">▶️ Browser Preview</button>
+          <button type="button" class="primary" id="btnUploadHorn" onclick="uploadCustomHorn()">⬆️ Convert &amp; Save</button>
+        </div>
+        <div id="hornUploadProgress" style="font-size:0.75rem; color:var(--text-muted); margin-top:6px;"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🎹 Built-In I2S Synthesizers</h2>
+      <div class="helper-text" style="margin-bottom:10px;">Always available offline with zero flash storage used.</div>
+      <div id="builtInSoundsList" style="display:flex; flex-direction:column; gap:6px;"></div>
+    </div>
+
+    <div class="card" style="background:rgba(255,255,255,0.02);">
+      <h2><span>🌐 Community Sound Packs</span><span class="pill-info">Companion Repo Ready</span></h2>
+      <div class="helper-text">Team horns, vintage buzzers, and organ packs published to the companion GitHub assets repository will appear here for 1-click download once hosted.</div>
     </div>
   </div>
 
@@ -825,6 +938,19 @@ button.active-mute { background: rgba(230,57,70,0.22); border-color: var(--accen
         <button type="button" onclick="copyLiveFeedDebug()">📋 Copy Live Feed JSON</button>
         <button type="button" onclick="switchTab('dev')">🧪 Live Logs &amp; Dev Tools</button>
       </div>
+    </div>
+
+    <div class="card">
+      <h2><span>🔗 Companion WLED Room Sync</span><span id="wledCountPill" class="pill-info">0 / 4 Devices</span></h2>
+      <label class="checkbox-row" style="margin-bottom:10px;">
+        <input type="checkbox" id="chkWledEnabled" class="dirty-field">
+        <div class="chk-text">
+          <span class="chk-title">Enable Multi-Controller WLED Sync</span>
+          <span class="chk-desc">Configure up to 4 WLED controllers with independent LED ranges (50 FPS UDP DNRGB) or Segment/Preset JSON triggers.</span>
+        </div>
+      </label>
+      <div id="wledDevicesList" style="display:flex; flex-direction:column; gap:10px; margin-bottom:10px;"></div>
+      <button type="button" id="btnAddWledDevice" onclick="addWledDevice()">➕ Add WLED Device</button>
     </div>
   </div>
 
@@ -2345,8 +2471,68 @@ function renderCanvasWithState(ctx, w, h, pts, getColor) {
   }
 }
 
-// ==================== ANIMATION SPEEDS (17 SLOTS, 25..250%) ====================
-let animSpeed = [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100];
+// ==================== ANIMATION SPEEDS (23 SLOTS, 25..250%) ====================
+let animSpeed = [100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100];
+
+const BUILTIN_SOUNDS = [
+  { id: 1, name: 'Classic NHL Goal Horn' },
+  { id: 2, name: 'Brass Arena Horn' },
+  { id: 3, name: 'Deep Harbor Foghorn' },
+  { id: 4, name: 'Power Play Charge Organ' },
+  { id: 5, name: 'Arena Period Buzzer' },
+  { id: 6, name: 'Victory Fanfare' },
+  { id: 7, name: 'Opponent Warning Tone' }
+];
+let customSoundSlots = [
+  { slot: 0, soundId: 10, name: 'Custom Sound 1', ready: false, sizeBytes: 0, durationMs: 0, sampleRate: 16000 },
+  { slot: 1, soundId: 11, name: 'Custom Sound 2', ready: false, sizeBytes: 0, durationMs: 0, sampleRate: 16000 },
+  { slot: 2, soundId: 12, name: 'Custom Sound 3', ready: false, sizeBytes: 0, durationMs: 0, sampleRate: 16000 },
+  { slot: 3, soundId: 13, name: 'Custom Sound 4', ready: false, sizeBytes: 0, durationMs: 0, sampleRate: 16000 }
+];
+
+function populateStaticEventDropdowns() {
+  const fxList = [
+    ['1', '🚨 Rotating Halogen Beacon'],
+    ['2', '⚡ High-Speed Arena Strobe'],
+    ['3', '🌊 Team Colour Breathe'],
+    ['4', '🚔 Dual Siren Flasher'],
+    ['5', '❤️ Heartbeat Pulse'],
+    ['6', '🎠 Theater Chase Marquee'],
+    ['7', '🎆 Sparkle / Fireworks'],
+    ['8', '🔴 Larson Scanner']
+  ];
+  document.querySelectorAll('.ev-fx-select').forEach(sel => {
+    const cur = sel.value || '0';
+    const nat = sel.getAttribute('data-native') || 'Default Effect';
+    sel.innerHTML = `<option value="0">✨ ${nat} (Default)</option>` + fxList.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+    sel.value = cur;
+  });
+  const vols = [['0','Master Volume'],['1','15% (Quiet)'],['2','35% (Low)'],['3','60% (Medium)'],['4','85% (Loud)'],['5','100% (Max)']];
+  document.querySelectorAll('.vol-select').forEach(sel => {
+    const cur = sel.value || '0';
+    sel.innerHTML = vols.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+    sel.value = cur;
+  });
+}
+
+function refreshSoundDropdowns() {
+  document.querySelectorAll('.sound-select').forEach(sel => {
+    const prev = sel.value;
+    let html = '<option value="0">🔇 None (Silent)</option>';
+    html += '<optgroup label="Built-In Synths">';
+    BUILTIN_SOUNDS.forEach(s => { html += `<option value="${s.id}">🎹 ${s.name}</option>`; });
+    html += '</optgroup><optgroup label="My Uploaded Clips">';
+    customSoundSlots.forEach(sl => {
+      const tag = sl.ready ? `✅ ${sl.name} (${(sl.durationMs / 1000).toFixed(1)}s)` : `⬜ ${sl.name} (Empty)`;
+      html += `<option value="${sl.soundId}">${tag}</option>`;
+    });
+    html += '</optgroup>';
+    sel.innerHTML = html;
+    if (prev !== '') sel.value = prev;
+  });
+}
+populateStaticEventDropdowns();
+refreshSoundDropdowns();
 
 function getIdleSpeedSlot() {
   const ie = parseInt(document.getElementById('idleEffect').value, 10);
@@ -2354,18 +2540,25 @@ function getIdleSpeedSlot() {
   if (ie === 3) return 11;
   if (ie === 4) return 12;
   if (ie >= 5 && ie <= 8) return ie + 8; // 5->13, 6->14, 7->15, 8->16
+  if (ie >= 9 && ie <= 11) return ie + 11; // 9->20, 10->21, 11->22
   return -1;
+}
+
+function goalStyleToSpeedSlot(eff) {
+  if (eff >= 0 && eff <= 4) return eff;
+  if (eff >= 5 && eff <= 7) return eff + 12; // 5->17, 6->18, 7->19
+  return 0;
 }
 
 function getGoalSpeedSlot() {
   const eff = parseInt(document.getElementById('effectSelect').value, 10);
-  return (eff >= 0 && eff <= 4) ? eff : 0;
+  return goalStyleToSpeedSlot(isNaN(eff) ? 0 : eff);
 }
 
 function getEventSpeedSlot(evName) {
   if (evName === 'goal') {
     const simEff = parseInt(document.getElementById('simEffectSelect').value, 10);
-    return (simEff >= 0 && simEff <= 4) ? simEff : 0;
+    return goalStyleToSpeedSlot(isNaN(simEff) ? 0 : simEff);
   }
   if (evName === 'opponent') return 5;
   if (evName === 'powerplay') return 6;
@@ -2427,6 +2620,13 @@ bindSpeedSlider('idleSpeedSlider', 'idleSpeedVal', getIdleSpeedSlot);
 
 document.getElementById('effectSelect').addEventListener('change', syncSpeedSlidersFromState);
 document.getElementById('idleEffect').addEventListener('change', syncSpeedSlidersFromState);
+const dispPolSel = document.getElementById('dispSleepPolicySelect');
+if (dispPolSel) {
+  dispPolSel.addEventListener('change', () => {
+    const gq = document.getElementById('grpQuietHours');
+    if (gq) gq.style.display = (dispPolSel.value === '3') ? 'grid' : 'none';
+  });
+}
 
 function scaledNowMs(nowMs, slot) {
   const pct = (slot >= 0 && slot < animSpeed.length) ? (animSpeed[slot] || 100) : 100;
@@ -2551,6 +2751,10 @@ function renderAllVisualisers() {
         const aurT = scaledNowMs(nowMs, 14) / 1000;
         const fireT = scaledNowMs(nowMs, 15) / 1000;
         const snowT = scaledNowMs(nowMs, 16) / 1000;
+        const iceT = scaledNowMs(nowMs, 20) / 1000;
+        const colT = scaledNowMs(nowMs, 21) / 1000;
+        const metT = scaledNowMs(nowMs, 22) / 1000;
+        const metDrop = wrap01JS(metT * 0.42);
         renderCanvasWithState(ctx, ringCanvas.width, ringCanvas.height, pts, (p) => {
           if (idleEff === 0) return { fill: '#333333', alpha: 0.08 };
           if (idleEff === 1) return { fill: teamHex, alpha: Math.max(0.08, Math.min(1.0, breatheVal)) };
@@ -2574,6 +2778,22 @@ function renderAllVisualisers() {
             const fl = 0.5 + 0.5 * Math.sin(fireT * 7.2 + p.localIdx * 1.9 + p.angle * 9) * Math.cos(fireT * 4.5 - p.height * 5);
             const heat = Math.max(0.1, Math.min(1.0, 1.0 - p.height * 0.65 + (fl - 0.5) * 0.55));
             return { fill: rgbStr([Math.round(255 * heat), Math.round(120 * Math.pow(heat, 1.8)), Math.round(16 * Math.pow(heat, 3))]), alpha: 0.95 };
+          }
+          if (idleEff === 9) {
+            const w1 = 0.5 + 0.5 * Math.sin(Math.PI * 2 * p.angle * 2 - iceT * 0.9 + p.height * 2.5);
+            const w2 = 0.5 + 0.5 * Math.cos(Math.PI * 2 * p.angle * 3 + iceT * 0.6 - p.height * 1.8);
+            const crest = Math.pow(0.5 * (w1 + w2), 2.4);
+            return { fill: rgbStr([Math.round(4 + crest * 120), Math.min(255, Math.round(40 + w1 * 90 + crest * 115)), Math.min(255, Math.round(110 + w2 * 90 + crest * 55))]), alpha: 0.94 };
+          }
+          if (idleEff === 10) {
+            const mw = 0.5 + 0.5 * Math.sin(Math.PI * 2 * (p.angle + p.height * 0.8) - colT * 0.75);
+            const sh = 0.72 + 0.28 * Math.sin(Math.PI * 2 * p.angle * 2 + colT * 1.2);
+            return { fill: blendTeamJS(teamPair, mw), alpha: sh };
+          }
+          if (idleEff === 11) {
+            const d = circDist(wrap01JS(p.height + p.angle * 0.5), metDrop);
+            const a = d < 0.14 ? Math.pow(1 - d / 0.14, 1.8) : 0.06;
+            return { fill: teamHex, alpha: Math.max(0.06, a) };
           }
           const fall = wrap01JS(p.height + snowT * 0.35 + p.angle * 1.7 + ((p.segIdx || 0) * 0.23));
           const flake = Math.pow(fall < 0.14 ? (1 - fall / 0.14) : 0, 2.2);
@@ -2599,9 +2819,7 @@ function renderAllVisualisers() {
       renderCanvasWithState(c.getContext('2d'), c.width, c.height, pts, fn);
     };
 
-    if (activeDrawers.goal) {
-      const effect = getGoalSpeedSlot();
-      const tMs = scaledNowMs(nowMs, effect);
+    const makeCelebPainter = (eff, tMs, baseHex) => {
       const beamAngle = (tMs / 840) % 1.0;
       const bcnProf = parseInt(document.getElementById('beaconProfileSelect').value, 10) || 0;
       const bcnDual = !!document.getElementById('chkBeaconDual').checked;
@@ -2614,56 +2832,106 @@ function renderAllVisualisers() {
       let hbInt = 0.06;
       if (hbCycle < 180) hbInt = Math.sin((hbCycle / 180) * Math.PI);
       else if (hbCycle >= 240 && hbCycle < 420) hbInt = Math.sin(((hbCycle - 240) / 180) * Math.PI);
+      const chasePhase = (tMs / 620) % 1.0;
+      const fwTick = Math.floor(tMs / 55);
+      const scanPos = 0.5 + 0.5 * Math.sin((tMs / 520) * Math.PI);
 
-      drawDrawer('canvas-goal', (p) => {
-        if (effect === 0) {
+      return (p) => {
+        if (eff === 0) {
           const isT4 = (p.zone === 1) && tower4Layout;
           let b = evalBeaconBeamJS(p.angle, beamAngle, isT4, bcnProf, bcnDual);
           if (bcnDual) b = Math.max(b, evalBeaconBeamJS(p.angle, (beamAngle + 0.5) % 1.0, isT4, bcnProf, bcnDual));
           const alpha = Math.min(1.0, bcnFloor + b * (1.0 - bcnFloor));
-          return { fill: (Math.pow(b, 5) > 0.35) ? '#ffffff' : goalHex, alpha };
-        } else if (effect === 1) {
+          return { fill: (Math.pow(b, 5) > 0.35) ? '#ffffff' : baseHex, alpha };
+        }
+        if (eff === 1) {
           const flash = (strobeStep % 2 === 0);
           const phase = Math.floor(strobeStep / 4) % 3;
-          const col = (phase === 0) ? '#ffffff' : (phase === 1 ? goalHex : (p.angle < 0.5 ? '#ffffff' : goalHex));
+          const col = (phase === 0) ? '#ffffff' : (phase === 1 ? baseHex : (p.angle < 0.5 ? '#ffffff' : baseHex));
           return { fill: col, alpha: flash ? 1.0 : 0.08 };
-        } else if (effect === 2) {
-          return { fill: goalHex, alpha: Math.max(0.1, Math.min(1.0, breatheAlpha)) };
-        } else if (effect === 3) {
+        }
+        if (eff === 2) return { fill: baseHex, alpha: Math.max(0.1, Math.min(1.0, breatheAlpha)) };
+        if (eff === 3) {
           const isSideA = p.angle < 0.5;
           const sideA = (sirenStep < 6);
           const flashOn = (sirenStep % 2 === 0);
-          return { fill: isSideA ? goalHex : '#ffffff', alpha: (flashOn && (sideA === isSideA)) ? 1.0 : 0.08 };
+          return { fill: isSideA ? baseHex : '#ffffff', alpha: (flashOn && (sideA === isSideA)) ? 1.0 : 0.08 };
         }
-        return { fill: goalHex, alpha: Math.max(0.08, hbInt) };
-      });
+        if (eff === 4) return { fill: baseHex, alpha: Math.max(0.08, hbInt) };
+        if (eff === 5) {
+          const m = wrap01JS(p.angle * 3.0 - chasePhase * 3.0 + p.height * 0.6);
+          const w = (m < 0.36) ? Math.pow(Math.sin((m / 0.36) * Math.PI), 1.6) : 0.0;
+          return { fill: baseHex, alpha: 0.14 + 0.86 * w };
+        }
+        if (eff === 6) {
+          const rnd = candlePseudo(fwTick, p.localIdx);
+          return { fill: rnd > 0.86 ? '#ffffff' : baseHex, alpha: rnd > 0.68 ? 0.95 : 0.10 };
+        }
+        const sd = circDist(p.angle, scanPos);
+        const sg = (sd < 0.22) ? Math.pow(1.0 - sd / 0.22, 2.2) : 0.0;
+        return { fill: sg > 0.72 ? '#ffffff' : baseHex, alpha: 0.08 + 0.92 * sg };
+      };
+    };
+
+    if (activeDrawers.goal) {
+      const eff = parseInt(document.getElementById('effectSelect').value, 10) || 0;
+      const tMs = scaledNowMs(nowMs, goalStyleToSpeedSlot(eff));
+      drawDrawer('canvas-goal', makeCelebPainter(eff, tMs, goalHex));
     }
     if (activeDrawers.opponent) {
-      const on = (Math.floor(scaledNowMs(nowMs, 5) / 140) % 2) === 0;
-      drawDrawer('canvas-opponent', () => ({ fill: '#ff8c00', alpha: on ? 0.92 : 0.1 }));
+      const oppFx = parseInt(document.getElementById('selOppEffect').value, 10) || 0;
+      const oppHex = (document.getElementById('selOppColor').value === '1') ? '#ef4444' : '#ff8c00';
+      const tMs = scaledNowMs(nowMs, 5);
+      if (oppFx > 0) drawDrawer('canvas-opponent', makeCelebPainter(oppFx - 1, tMs, oppHex));
+      else {
+        const on = (Math.floor(tMs / 140) % 2) === 0;
+        drawDrawer('canvas-opponent', () => ({ fill: oppHex, alpha: on ? 0.92 : 0.1 }));
+      }
     }
     if (activeDrawers.powerplay) {
-      const lead = (scaledNowMs(nowMs, 6) / 1080) % 1.0;
-      drawDrawer('canvas-powerplay', (p) => {
-        const hit = circDist(p.angle, lead) < 0.09 || (p.zone === 1 && Math.abs(p.height - lead) < 0.14);
-        return { fill: hit ? '#ffb400' : teamHex, alpha: hit ? 1.0 : 0.26 };
-      });
+      const ppFx = parseInt(document.getElementById('selPpEffect').value, 10) || 0;
+      const ppHex = (document.getElementById('selPpColor').value === '1') ? teamHex : '#ffb400';
+      const tMs = scaledNowMs(nowMs, 6);
+      if (ppFx > 0) drawDrawer('canvas-powerplay', makeCelebPainter(ppFx - 1, tMs, ppHex));
+      else {
+        const lead = (tMs / 1080) % 1.0;
+        drawDrawer('canvas-powerplay', (p) => {
+          const hit = circDist(p.angle, lead) < 0.09 || (p.zone === 1 && Math.abs(p.height - lead) < 0.14);
+          return { fill: hit ? ppHex : teamHex, alpha: hit ? 1.0 : 0.26 };
+        });
+      }
     }
     if (activeDrawers.buzzer) {
-      const bzStep = Math.floor(scaledNowMs(nowMs, 7) / 55) % 12;
-      const bzOn = (bzStep % 2 === 0);
-      drawDrawer('canvas-buzzer', () => ({ fill: (bzStep < 6) ? '#ff2222' : '#ffffff', alpha: bzOn ? 1.0 : 0.08 }));
+      const bzFx = parseInt(document.getElementById('selBuzzerEffect').value, 10) || 0;
+      const bzHex = (document.getElementById('selBuzzerColor').value === '1') ? teamHex : '#ff2222';
+      const tMs = scaledNowMs(nowMs, 7);
+      if (bzFx > 0) drawDrawer('canvas-buzzer', makeCelebPainter(bzFx - 1, tMs, bzHex));
+      else {
+        const bzStep = Math.floor(tMs / 55) % 12;
+        const bzOn = (bzStep % 2 === 0);
+        drawDrawer('canvas-buzzer', () => ({ fill: (bzStep < 6) ? bzHex : '#ffffff', alpha: bzOn ? 1.0 : 0.08 }));
+      }
     }
     if (activeDrawers.intermission) {
-      const iAlpha = (Math.exp(Math.sin((scaledNowMs(nowMs, 8) / 3200) * Math.PI)) - 0.36787944) * (108 / 255);
-      drawDrawer('canvas-intermission', () => ({ fill: '#38bdf8', alpha: Math.max(0.12, Math.min(0.75, iAlpha)) }));
+      const iSty = parseInt(document.getElementById('selIntermStyle').value, 10) || 0;
+      if (iSty === 2) drawDrawer('canvas-intermission', () => ({ fill: '#22262d', alpha: 0.08 }));
+      else if (iSty === 1) drawDrawer('canvas-intermission', () => ({ fill: '#38bdf8', alpha: 0.32 }));
+      else {
+        const iAlpha = (Math.exp(Math.sin((scaledNowMs(nowMs, 8) / 3200) * Math.PI)) - 0.36787944) * (108 / 255);
+        drawDrawer('canvas-intermission', () => ({ fill: '#38bdf8', alpha: Math.max(0.12, Math.min(0.75, iAlpha)) }));
+      }
     }
     if (activeDrawers.win) {
-      const baseHue = (scaledNowMs(nowMs, 9) / 6400) % 1.0;
-      drawDrawer('canvas-win', (p) => {
-        const hue = ((baseHue + p.angle + p.height * 0.25) * 360) % 360;
-        return { fill: `hsl(${hue}, 100%, 55%)`, alpha: 0.95 };
-      });
+      const winFx = parseInt(document.getElementById('selWinEffect').value, 10) || 0;
+      const tMs = scaledNowMs(nowMs, 9);
+      if (winFx > 0) drawDrawer('canvas-win', makeCelebPainter(winFx - 1, tMs, '#fbbf24'));
+      else {
+        const baseHue = (tMs / 6400) % 1.0;
+        drawDrawer('canvas-win', (p) => {
+          const hue = ((baseHue + p.angle + p.height * 0.25) * 360) % 360;
+          return { fill: `hsl(${hue}, 100%, 55%)`, alpha: 0.95 };
+        });
+      }
     }
   }
 
@@ -2777,6 +3045,13 @@ function applyConfigToUI(cfg) {
     dispBrightSlider.value = cfg.displayBrightness;
     dispBrightVal.textContent = Math.round((cfg.displayBrightness / 255) * 100) + '%';
   }
+  if (cfg.displaySleepPolicy !== undefined) {
+    document.getElementById('dispSleepPolicySelect').value = String(cfg.displaySleepPolicy);
+    document.getElementById('grpQuietHours').style.display = (cfg.displaySleepPolicy === 3) ? 'grid' : 'none';
+  }
+  if (cfg.displayQuietStart !== undefined) document.getElementById('dispQuietStart').value = cfg.displayQuietStart;
+  if (cfg.displayQuietEnd !== undefined) document.getElementById('dispQuietEnd').value = cfg.displayQuietEnd;
+  updateDisplayPowerUI(!!cfg.displayManualOff, false);
   updateHardwareVisibility();
 
   if (cfg.ledLayout !== undefined) elLedLayout.value = cfg.ledLayout;
@@ -2814,30 +3089,84 @@ function applyConfigToUI(cfg) {
   if (cfg.goalClassicRed !== undefined) document.getElementById('chkGoalClassicRed').checked = !!cfg.goalClassicRed;
   if (cfg.beaconProfile !== undefined) document.getElementById('beaconProfileSelect').value = cfg.beaconProfile;
   if (cfg.beaconDual !== undefined) document.getElementById('chkBeaconDual').checked = !!cfg.beaconDual;
+  if (cfg.goalLightsEnabled !== undefined) document.getElementById('chkGoalLights').checked = !!cfg.goalLightsEnabled;
+  if (cfg.goalDisplayEnabled !== undefined) document.getElementById('chkGoalDisplay').checked = !!cfg.goalDisplayEnabled;
+  if (cfg.goalSoundId !== undefined) document.getElementById('selGoalSound').value = String(cfg.goalSoundId);
+  if (cfg.goalVolume !== undefined) document.getElementById('selGoalVol').value = String(cfg.goalVolume);
+
   document.getElementById('chkOpponent').checked = !!cfg.alertOpponent;
-  if (cfg.alertOpponentSound !== undefined) document.getElementById('chkOpponentSound').checked = !!cfg.alertOpponentSound;
+  if (cfg.oppLightsEnabled !== undefined) document.getElementById('chkOppLights').checked = !!cfg.oppLightsEnabled;
+  if (cfg.oppDisplayEnabled !== undefined) document.getElementById('chkOppDisplay').checked = !!cfg.oppDisplayEnabled;
+  if (cfg.oppEffect !== undefined) document.getElementById('selOppEffect').value = String(cfg.oppEffect);
+  if (cfg.oppColor !== undefined) document.getElementById('selOppColor').value = String(cfg.oppColor);
+  if (cfg.oppSoundId !== undefined) document.getElementById('selOppSound').value = String(cfg.oppSoundId);
+  if (cfg.oppVolume !== undefined) document.getElementById('selOppVol').value = String(cfg.oppVolume);
+
   document.getElementById('chkPowerPlay').checked = !!cfg.alertPowerPlay;
-  if (cfg.alertPowerPlaySound !== undefined) document.getElementById('chkPowerPlaySound').checked = !!cfg.alertPowerPlaySound;
+  if (cfg.ppLightsEnabled !== undefined) document.getElementById('chkPpLights').checked = !!cfg.ppLightsEnabled;
+  if (cfg.ppDisplayEnabled !== undefined) document.getElementById('chkPpDisplay').checked = !!cfg.ppDisplayEnabled;
+  if (cfg.ppEffect !== undefined) document.getElementById('selPpEffect').value = String(cfg.ppEffect);
+  if (cfg.ppColor !== undefined) document.getElementById('selPpColor').value = String(cfg.ppColor);
+  if (cfg.ppSoundId !== undefined) document.getElementById('selPpSound').value = String(cfg.ppSoundId);
+  if (cfg.ppVolume !== undefined) document.getElementById('selPpVol').value = String(cfg.ppVolume);
+
   document.getElementById('chkBuzzer').checked = !!cfg.alertBuzzer;
-  if (cfg.alertBuzzerSound !== undefined) document.getElementById('chkBuzzerSound').checked = !!cfg.alertBuzzerSound;
+  if (cfg.buzzerLightsEnabled !== undefined) document.getElementById('chkBuzzerLights').checked = !!cfg.buzzerLightsEnabled;
+  if (cfg.buzzerDisplayEnabled !== undefined) document.getElementById('chkBuzzerDisplay').checked = !!cfg.buzzerDisplayEnabled;
+  if (cfg.buzzerEffect !== undefined) document.getElementById('selBuzzerEffect').value = String(cfg.buzzerEffect);
+  if (cfg.buzzerColor !== undefined) document.getElementById('selBuzzerColor').value = String(cfg.buzzerColor);
+  if (cfg.buzzerSoundId !== undefined) document.getElementById('selBuzzerSound').value = String(cfg.buzzerSoundId);
+  if (cfg.buzzerVolume !== undefined) document.getElementById('selBuzzerVol').value = String(cfg.buzzerVolume);
+
   if (cfg.alertIntermission !== undefined) document.getElementById('chkIntermission').checked = !!cfg.alertIntermission;
+  if (cfg.intermStyle !== undefined) document.getElementById('selIntermStyle').value = String(cfg.intermStyle);
+  if (cfg.intermDisplayEnabled !== undefined) document.getElementById('chkIntermDisplay').checked = !!cfg.intermDisplayEnabled;
+  if (cfg.intermSoundId !== undefined) document.getElementById('selIntermSound').value = String(cfg.intermSoundId);
+  if (cfg.intermVolume !== undefined) document.getElementById('selIntermVol').value = String(cfg.intermVolume);
+
   document.getElementById('chkWin').checked = !!cfg.alertWin;
-  if (cfg.alertWinSound !== undefined) document.getElementById('chkWinSound').checked = !!cfg.alertWinSound;
+  if (cfg.winLightsEnabled !== undefined) document.getElementById('chkWinLights').checked = !!cfg.winLightsEnabled;
+  if (cfg.winDisplayEnabled !== undefined) document.getElementById('chkWinDisplay').checked = !!cfg.winDisplayEnabled;
+  if (cfg.winEffect !== undefined) document.getElementById('selWinEffect').value = String(cfg.winEffect);
+  if (cfg.winSoundId !== undefined) document.getElementById('selWinSound').value = String(cfg.winSoundId);
+  if (cfg.winVolume !== undefined) document.getElementById('selWinVol').value = String(cfg.winVolume);
+
   if (cfg.broadcastDelay !== undefined) updateDelayDisplays(cfg.broadcastDelay);
+  if (cfg.postGameDelayMin !== undefined) document.getElementById('postGameDelayInput').value = cfg.postGameDelayMin;
   if (cfg.feedLagSec !== undefined) {
     liveClockState.feedLagSec = cfg.feedLagSec;
     const fl = document.getElementById('diagFeedLag');
     if (fl) fl.textContent = cfg.feedLagSec + 's';
   }
   if (cfg.wledEnabled !== undefined) document.getElementById('chkWledEnabled').checked = !!cfg.wledEnabled;
-  if (cfg.wledHost !== undefined) document.getElementById('wledHostInput').value = cfg.wledHost || '';
-  if (cfg.wledLeds !== undefined) document.getElementById('wledLedsInput').value = cfg.wledLeds || 60;
-  if (cfg.wledEventsOnly !== undefined) document.getElementById('wledModeSelect').value = cfg.wledEventsOnly ? '1' : '0';
+  if (Array.isArray(cfg.wledDevices)) {
+    wledDevicesState = cfg.wledDevices
+      .filter(d => d && ((d.host && d.host.trim() !== '') || d.enabled))
+      .map((d, idx) => ({
+        enabled: !!d.enabled,
+        name: d.name || (`WLED ${idx + 1}`),
+        host: d.host || '',
+        mode: d.mode ? 1 : 0,
+        eventsOnly: d.eventsOnly !== false,
+        startLed: d.startLed || 0,
+        ledCount: d.ledCount || 60,
+        segmentId: d.segmentId || 0,
+        presetId: d.presetId || 0
+      }));
+    renderWledDevices();
+  }
+  if (Array.isArray(cfg.soundNames)) {
+    for (let i = 0; i < 4 && i < cfg.soundNames.length; i++) {
+      if (cfg.soundNames[i]) customSoundSlots[i].name = cfg.soundNames[i];
+    }
+    refreshSoundDropdowns();
+    renderCustomSoundSlots();
+  }
   if (cfg.ntfyEnabled !== undefined) document.getElementById('chkNtfyEnabled').checked = !!cfg.ntfyEnabled;
   if (cfg.ntfyTopic !== undefined) document.getElementById('ntfyTopicInput').value = cfg.ntfyTopic || '';
   if (cfg.askBeforeGame !== undefined) document.getElementById('chkAskBeforeGame').checked = !!cfg.askBeforeGame;
   if (Array.isArray(cfg.animSpeed)) {
-    for (let i = 0; i < 17 && i < cfg.animSpeed.length; i++) {
+    for (let i = 0; i < 23 && i < cfg.animSpeed.length; i++) {
       animSpeed[i] = Math.max(25, Math.min(250, parseInt(cfg.animSpeed[i], 10) || 100));
     }
   }
@@ -3056,6 +3385,7 @@ function refreshStatus() {
       if (s.system.freeHeap) document.getElementById('diagHeap').textContent = `${Math.round(s.system.freeHeap / 1024)} KB`;
       renderFlashPartitionUI(s.system);
       renderLiveControlBanners(s.system);
+      updateDisplayPowerUI(!!s.system.displayManualOff, !!s.system.displaySleeping);
       document.getElementById('diagIp').textContent = s.system.ip || window.location.hostname;
       const rssiEl = document.getElementById('diagRssi');
       if (rssiEl) rssiEl.textContent = s.system.rssi ? `${s.system.rssi} dBm` : (s.system.isApMode ? 'AP Mode' : '--');
@@ -3128,6 +3458,59 @@ document.getElementById('btnStopSimTest').onclick = () => {
   }).then(() => showToast('⏹️ Returned to idle')).catch(console.error);
 };
 
+window.testSingleEvent = function(evName) {
+  let payload = { event: evName, horn: true, light: true, display: true };
+  if (evName === 'goal') {
+    const eff = parseInt(document.getElementById('effectSelect').value, 10) || 0;
+    payload.light = !!document.getElementById('chkGoalLights').checked;
+    payload.display = !!document.getElementById('chkGoalDisplay').checked;
+    payload.effect = eff;
+    payload.speed = animSpeed[goalStyleToSpeedSlot(eff)] || 100;
+    payload.soundId = parseInt(document.getElementById('selGoalSound').value, 10) || 0;
+    payload.volume = parseInt(document.getElementById('selGoalVol').value, 10) || 0;
+    payload.beaconProfile = parseInt(document.getElementById('beaconProfileSelect').value, 10) || 0;
+    payload.beaconDual = !!document.getElementById('chkBeaconDual').checked;
+    payload.goalClassicRed = !!document.getElementById('chkGoalClassicRed').checked;
+  } else if (evName === 'opponent') {
+    payload.light = !!document.getElementById('chkOppLights').checked;
+    payload.display = !!document.getElementById('chkOppDisplay').checked;
+    payload.effect = parseInt(document.getElementById('selOppEffect').value, 10) || 0;
+    payload.speed = animSpeed[5] || 100;
+    payload.soundId = parseInt(document.getElementById('selOppSound').value, 10) || 0;
+    payload.volume = parseInt(document.getElementById('selOppVol').value, 10) || 0;
+  } else if (evName === 'powerplay') {
+    payload.light = !!document.getElementById('chkPpLights').checked;
+    payload.display = !!document.getElementById('chkPpDisplay').checked;
+    payload.effect = parseInt(document.getElementById('selPpEffect').value, 10) || 0;
+    payload.speed = animSpeed[6] || 100;
+    payload.soundId = parseInt(document.getElementById('selPpSound').value, 10) || 0;
+    payload.volume = parseInt(document.getElementById('selPpVol').value, 10) || 0;
+  } else if (evName === 'buzzer') {
+    payload.light = !!document.getElementById('chkBuzzerLights').checked;
+    payload.display = !!document.getElementById('chkBuzzerDisplay').checked;
+    payload.effect = parseInt(document.getElementById('selBuzzerEffect').value, 10) || 0;
+    payload.speed = animSpeed[7] || 100;
+    payload.soundId = parseInt(document.getElementById('selBuzzerSound').value, 10) || 0;
+    payload.volume = parseInt(document.getElementById('selBuzzerVol').value, 10) || 0;
+  } else if (evName === 'intermission') {
+    payload.display = !!document.getElementById('chkIntermDisplay').checked;
+    payload.speed = animSpeed[8] || 100;
+    payload.soundId = parseInt(document.getElementById('selIntermSound').value, 10) || 0;
+    payload.volume = parseInt(document.getElementById('selIntermVol').value, 10) || 0;
+  } else if (evName === 'win') {
+    payload.light = !!document.getElementById('chkWinLights').checked;
+    payload.display = !!document.getElementById('chkWinDisplay').checked;
+    payload.effect = parseInt(document.getElementById('selWinEffect').value, 10) || 0;
+    payload.speed = animSpeed[9] || 100;
+    payload.soundId = parseInt(document.getElementById('selWinSound').value, 10) || 0;
+    payload.volume = parseInt(document.getElementById('selWinVol').value, 10) || 0;
+  }
+  fetch('/api/test', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  }).then(() => showToast(`🧪 Testing ${evName}...`)).catch(console.error);
+};
+
 // ==================== SAVE & APPLY CONFIG ====================
 const saveModal = document.getElementById('saveModal');
 const modalIcon = document.getElementById('modalIcon');
@@ -3164,6 +3547,10 @@ document.getElementById('btnSave').onclick = () => {
     displayRotation: parseInt(dispRotSelect.value, 10) || 0,
     displayMirror: !!chkDispMirror.checked,
     displayBrightness: parseInt(dispBrightSlider.value, 10) || 220,
+    displaySleepPolicy: parseInt(document.getElementById('dispSleepPolicySelect').value, 10) || 0,
+    displayQuietStart: Math.max(0, Math.min(23, parseInt(document.getElementById('dispQuietStart').value, 10) || 23)),
+    displayQuietEnd: Math.max(0, Math.min(23, parseInt(document.getElementById('dispQuietEnd').value, 10) || 8)),
+    tzOffsetMin: -new Date().getTimezoneOffset(),
     ledLayout: geomState.ledLayout,
     ringLeds: geomState.ringLeds,
     stripLeds: geomState.stripLeds,
@@ -3187,29 +3574,62 @@ document.getElementById('btnSave').onclick = () => {
     brightness: parseInt(brightSlider.value, 10),
     volume: parseInt(volSlider.value, 10),
     hornDuration: parseInt(hornSlider.value, 10),
-    effectStyle: parseInt(document.getElementById('effectSelect').value, 10),
+    effectStyle: parseInt(document.getElementById('effectSelect').value, 10) || 0,
     goalClassicRed: document.getElementById('chkGoalClassicRed').checked,
     beaconProfile: parseInt(document.getElementById('beaconProfileSelect').value, 10) || 0,
     beaconDual: document.getElementById('chkBeaconDual').checked,
+    goalLightsEnabled: !!document.getElementById('chkGoalLights').checked,
+    goalDisplayEnabled: !!document.getElementById('chkGoalDisplay').checked,
+    goalSoundId: parseInt(document.getElementById('selGoalSound').value, 10) || 0,
+    goalVolume: parseInt(document.getElementById('selGoalVol').value, 10) || 0,
+
     alertOpponent: document.getElementById('chkOpponent').checked,
-    alertOpponentSound: document.getElementById('chkOpponentSound').checked,
+    oppLightsEnabled: !!document.getElementById('chkOppLights').checked,
+    oppDisplayEnabled: !!document.getElementById('chkOppDisplay').checked,
+    oppEffect: parseInt(document.getElementById('selOppEffect').value, 10) || 0,
+    oppColor: parseInt(document.getElementById('selOppColor').value, 10) || 0,
+    oppSoundId: parseInt(document.getElementById('selOppSound').value, 10) || 0,
+    oppVolume: parseInt(document.getElementById('selOppVol').value, 10) || 0,
+
     alertPowerPlay: document.getElementById('chkPowerPlay').checked,
-    alertPowerPlaySound: document.getElementById('chkPowerPlaySound').checked,
+    ppLightsEnabled: !!document.getElementById('chkPpLights').checked,
+    ppDisplayEnabled: !!document.getElementById('chkPpDisplay').checked,
+    ppEffect: parseInt(document.getElementById('selPpEffect').value, 10) || 0,
+    ppColor: parseInt(document.getElementById('selPpColor').value, 10) || 0,
+    ppSoundId: parseInt(document.getElementById('selPpSound').value, 10) || 0,
+    ppVolume: parseInt(document.getElementById('selPpVol').value, 10) || 0,
+
     alertBuzzer: document.getElementById('chkBuzzer').checked,
-    alertBuzzerSound: document.getElementById('chkBuzzerSound').checked,
+    buzzerLightsEnabled: !!document.getElementById('chkBuzzerLights').checked,
+    buzzerDisplayEnabled: !!document.getElementById('chkBuzzerDisplay').checked,
+    buzzerEffect: parseInt(document.getElementById('selBuzzerEffect').value, 10) || 0,
+    buzzerColor: parseInt(document.getElementById('selBuzzerColor').value, 10) || 0,
+    buzzerSoundId: parseInt(document.getElementById('selBuzzerSound').value, 10) || 0,
+    buzzerVolume: parseInt(document.getElementById('selBuzzerVol').value, 10) || 0,
+
     alertIntermission: document.getElementById('chkIntermission').checked,
+    intermStyle: parseInt(document.getElementById('selIntermStyle').value, 10) || 0,
+    intermDisplayEnabled: !!document.getElementById('chkIntermDisplay').checked,
+    intermSoundId: parseInt(document.getElementById('selIntermSound').value, 10) || 0,
+    intermVolume: parseInt(document.getElementById('selIntermVol').value, 10) || 0,
+
     alertWin: document.getElementById('chkWin').checked,
-    alertWinSound: document.getElementById('chkWinSound').checked,
+    winLightsEnabled: !!document.getElementById('chkWinLights').checked,
+    winDisplayEnabled: !!document.getElementById('chkWinDisplay').checked,
+    winEffect: parseInt(document.getElementById('selWinEffect').value, 10) || 0,
+    winSoundId: parseInt(document.getElementById('selWinSound').value, 10) || 0,
+    winVolume: parseInt(document.getElementById('selWinVol').value, 10) || 0,
+
     broadcastDelay: liveClockState.delaySec || 0,
     feedLagSec: (typeof liveClockState.feedLagSec === 'number') ? liveClockState.feedLagSec : 6,
+    postGameDelayMin: Math.max(0, Math.min(60, parseInt(document.getElementById('postGameDelayInput').value, 10) || 10)),
     wledEnabled: !!document.getElementById('chkWledEnabled').checked,
-    wledEventsOnly: document.getElementById('wledModeSelect').value === '1',
-    wledHost: (document.getElementById('wledHostInput').value || '').trim(),
-    wledLeds: Math.max(1, Math.min(300, parseInt(document.getElementById('wledLedsInput').value, 10) || 60)),
+    wledDevices: wledDevicesState.slice(0, 4),
+    soundNames: customSoundSlots.map(s => s.name),
     ntfyEnabled: !!document.getElementById('chkNtfyEnabled').checked,
     ntfyTopic: (document.getElementById('ntfyTopicInput').value || '').trim(),
     askBeforeGame: !!document.getElementById('chkAskBeforeGame').checked,
-    animSpeed: animSpeed.slice(0, 17),
+    animSpeed: animSpeed.slice(0, 23),
     otaBetaChannel: document.getElementById('otaChannelSelect').value === '1',
     ssid: targetSsid,
     pass: wifiPass.value,
@@ -3639,16 +4059,132 @@ window.setCheerTeam = function(tm) {
   }).catch(() => showToast('⚠️ Could not switch team'));
 };
 
+let dispManualOff = false;
+function updateDisplayPowerUI(manualOff, sleeping) {
+  dispManualOff = !!manualOff;
+  const lbl = dispManualOff ? '📺 Display: OFF' : '📺 Display: ON';
+  ['btnDisplayPowerQuick', 'btnDisplayPowerLights'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) {
+      b.textContent = lbl;
+      b.classList.toggle('active-mute', dispManualOff);
+    }
+  });
+  const badge = document.getElementById('dispSleepBadge');
+  if (badge) {
+    badge.textContent = dispManualOff ? 'Manual OFF' : (sleeping ? 'Sleeping' : 'Active');
+    badge.classList.toggle('pill-warn', !!sleeping || dispManualOff);
+  }
+}
+
+window.toggleDisplayPower = function() {
+  const nextOff = !dispManualOff;
+  fetch('/api/display-power', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ off: nextOff })
+  }).then(r => r.json()).then(d => {
+    updateDisplayPowerUI(!!d.displayOff, !!d.sleeping);
+    showToast(d.displayOff ? '📺 Display put to sleep (SLPIN)' : '📺 Display turned ON');
+  }).catch(() => showToast('⚠️ Display toggle failed'));
+};
+
+let wledDevicesState = [];
+window.renderWledDevices = function() {
+  const list = document.getElementById('wledDevicesList');
+  const pill = document.getElementById('wledCountPill');
+  const addBtn = document.getElementById('btnAddWledDevice');
+  if (!list) return;
+  if (pill) pill.textContent = `${wledDevicesState.length} / 4 Devices`;
+  if (addBtn) addBtn.style.display = (wledDevicesState.length < 4) ? 'flex' : 'none';
+  if (!wledDevicesState.length) {
+    list.innerHTML = '<div class="helper-text" style="text-align:center; padding:6px;">No WLED controllers added yet. Tap Add WLED Device below.</div>';
+    return;
+  }
+  list.innerHTML = wledDevicesState.map((d, i) => `
+    <div style="background:#11141a; border:1px solid var(--border); border-radius:10px; padding:10px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px;">
+        <label style="margin:0; gap:6px; cursor:pointer;"><input type="checkbox" ${d.enabled ? 'checked' : ''} onchange="updWled(${i},'enabled',this.checked)"> <input type="text" value="${(d.name || '').replace(/"/g, '&quot;')}" maxlength="23" style="width:130px; padding:4px 7px; font-size:0.8rem; font-weight:700;" oninput="updWled(${i},'name',this.value)"></label>
+        <div style="display:flex; gap:5px;">
+          <button type="button" style="flex:none; padding:4px 8px; font-size:0.72rem;" onclick="testWledIdx(${i})">🧪 Test</button>
+          <button type="button" style="flex:none; padding:4px 8px; font-size:0.72rem; color:#ff7b72;" onclick="removeWledDevice(${i})">🗑️</button>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom:8px;">
+        <div><label style="font-size:0.72rem;">IP / Hostname</label><input type="text" value="${(d.host || '').replace(/"/g, '&quot;')}" placeholder="192.168.1.50" maxlength="47" oninput="updWled(${i},'host',this.value)"></div>
+        <div><label style="font-size:0.72rem;">Sync Trigger</label><select onchange="updWled(${i},'eventsOnly',this.value==='1')"><option value="1" ${d.eventsOnly?'selected':''}>Events Only</option><option value="0" ${!d.eventsOnly?'selected':''}>Always Mirror</option></select></div>
+      </div>
+      <div class="form-group" style="margin-bottom:8px;">
+        <label style="font-size:0.72rem;">Control Mode</label>
+        <select onchange="updWled(${i},'mode',parseInt(this.value,10)); renderWledDevices();">
+          <option value="0" ${d.mode===0?'selected':''}>⚡ Live 50 FPS LED Range (UDP DNRGB)</option>
+          <option value="1" ${d.mode===1?'selected':''}>🧩 WLED Segment / Preset (JSON API)</option>
+        </select>
+      </div>
+      ${d.mode === 0 ? `
+      <div class="grid-2">
+        <div><label style="font-size:0.72rem;">Start LED (0-based)</label><input type="number" min="0" max="999" value="${d.startLed||0}" oninput="updWled(${i},'startLed',parseInt(this.value,10)||0)"></div>
+        <div><label style="font-size:0.72rem;">LED Count (1–300)</label><input type="number" min="1" max="300" value="${d.ledCount||60}" oninput="updWled(${i},'ledCount',parseInt(this.value,10)||60)"></div>
+      </div>` : `
+      <div class="grid-2">
+        <div><label style="font-size:0.72rem;">WLED Segment ID (0–15)</label><input type="number" min="0" max="15" value="${d.segmentId||0}" oninput="updWled(${i},'segmentId',parseInt(this.value,10)||0)"></div>
+        <div><label style="font-size:0.72rem;">Preset ID (0 = Auto Fx)</label><input type="number" min="0" max="250" value="${d.presetId||0}" oninput="updWled(${i},'presetId',parseInt(this.value,10)||0)"></div>
+      </div>`}
+    </div>`).join('');
+};
+
+window.addWledDevice = function() {
+  if (wledDevicesState.length >= 4) return;
+  wledDevicesState.push({
+    enabled: true,
+    name: `WLED ${wledDevicesState.length + 1}`,
+    host: '',
+    mode: 0,
+    eventsOnly: true,
+    startLed: 0,
+    ledCount: 60,
+    segmentId: 0,
+    presetId: 0
+  });
+  setDirty(true);
+  renderWledDevices();
+};
+window.updWled = function(i, k, v) {
+  if (wledDevicesState[i]) { wledDevicesState[i][k] = v; setDirty(true); }
+};
+window.removeWledDevice = function(i) {
+  wledDevicesState.splice(i, 1);
+  setDirty(true);
+  renderWledDevices();
+};
+window.testWledIdx = function(i) {
+  fetch('/api/wled-test', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ idx: i })
+  }).then(() => showToast(`🔗 Tested WLED #${i + 1}`)).catch(() => showToast('⚠️ WLED test failed'));
+};
+renderWledDevices();
+
+function getLocalYmd() {
+  const dt = new Date();
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 window.loadTodayGames = function() {
   const box = document.getElementById('todayGamesList');
   const btn = document.getElementById('btnLoadTodayGames');
+  const pill = document.getElementById('todayGamesDatePill');
+  const localYmd = getLocalYmd();
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Loading...'; }
   if (box) box.textContent = 'Fetching today\'s NHL scoreboard...';
-  fetch('/api/today-games').then(r => r.json()).then(d => {
+  fetch('/api/today-games?date=' + encodeURIComponent(localYmd)).then(r => r.json()).then(d => {
     if (btn) { btn.disabled = false; btn.textContent = '🔄 Refresh'; }
+    if (pill && d && d.date) pill.textContent = `(${d.date})`;
     const games = (d && Array.isArray(d.games)) ? d.games : [];
     if (!games.length) {
-      if (box) box.textContent = 'No NHL games scheduled today.';
+      if (box) box.textContent = `No NHL games scheduled for ${d && d.date ? d.date : localYmd}.`;
       return;
     }
     box.innerHTML = '';
@@ -3696,23 +4232,76 @@ window.sendNtfyTest = function() {
   }).catch(() => showToast('⚠️ ntfy test failed'));
 };
 
-function refreshHornInfo() {
-  fetch('/api/horn-info').then(r => r.json()).then(d => {
-    const st = document.getElementById('customHornStatus');
-    const rm = document.getElementById('btnRemoveCustomHorn');
-    if (!st) return;
-    if (d.hasCustom) {
-      const sec = ((d.durationMs || 0) / 1000).toFixed(1);
-      const kb = Math.round((d.sizeBytes || 0) / 1024);
-      st.innerHTML = `✅ <strong>Custom Horn Active</strong> (${sec}s, ${kb} KB LittleFS)`;
-      if (rm) rm.style.display = 'inline-block';
-    } else {
-      st.textContent = 'Using Built-In Arena Synth (16 kHz LittleFS slot ready)';
-      if (rm) rm.style.display = 'none';
+function renderCustomSoundSlots() {
+  const list = document.getElementById('customSoundSlotsList');
+  if (!list) return;
+  list.innerHTML = customSoundSlots.map((sl, i) => `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; background:#11141a; border:1px solid var(--border); border-radius:8px;">
+      <div style="min-width:0; flex:1;">
+        <div style="font-weight:700; font-size:0.82rem; color:var(--text);">Slot ${i + 1}: ${sl.name}</div>
+        <div style="font-size:0.72rem; color:var(--text-muted);">${sl.ready ? `✅ ${(sl.durationMs / 1000).toFixed(1)}s • ${Math.round(sl.sizeBytes / 1024)} KB • ${(sl.sampleRate / 1000).toFixed(1)} kHz` : '⬜ Empty slot'}</div>
+      </div>
+      <div style="display:flex; gap:5px; flex:none;">
+        ${sl.ready ? `<button type="button" style="padding:5px 9px; font-size:0.74rem;" onclick="previewDeviceSound(${sl.soundId})">▶️</button>
+        <button type="button" style="padding:5px 9px; font-size:0.74rem; color:#ff7b72;" onclick="deleteSoundSlot(${i})">🗑️</button>` : ''}
+      </div>
+    </div>`).join('');
+}
+
+function renderBuiltInSounds() {
+  const list = document.getElementById('builtInSoundsList');
+  if (!list) return;
+  list.innerHTML = BUILTIN_SOUNDS.map(s => `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; background:#11141a; border:1px solid var(--border); border-radius:8px;">
+      <span style="font-size:0.82rem; font-weight:600;">🎹 ${s.name}</span>
+      <button type="button" style="flex:none; padding:4px 10px; font-size:0.74rem;" onclick="previewDeviceSound(${s.id})">▶️ Play</button>
+    </div>`).join('');
+}
+renderBuiltInSounds();
+renderCustomSoundSlots();
+
+window.previewDeviceSound = function(soundId) {
+  fetch('/api/sound-preview', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ soundId, durationMs: 4000 })
+  }).then(r => r.json()).then(d => {
+    showToast(d.success ? '🔊 Playing on Goal Light...' : ('⚠️ ' + (d.message || 'Muted')));
+  }).catch(() => {});
+};
+
+window.stopSoundPreview = function() {
+  fetch('/api/sound-preview', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ stop: true })
+  }).then(() => showToast('⏹️ Audio stopped')).catch(() => {});
+};
+
+function refreshSoundsInfo() {
+  fetch('/api/sounds').then(r => r.json()).then(d => {
+    if (!d) return;
+    const usedKb = Math.round((d.fsUsed || 0) / 1024);
+    const totKb = Math.round((d.fsTotal || 0) / 1024);
+    const pct = totKb > 0 ? Math.min(100, Math.round((usedKb / totKb) * 100)) : 0;
+    const bdg = document.getElementById('soundsFsBadge');
+    const bar = document.getElementById('soundsFsBar');
+    if (bdg) bdg.textContent = `${usedKb} / ${totKb} KB`;
+    if (bar) { bar.style.width = pct + '%'; bar.style.background = pct > 85 ? 'var(--accent)' : 'var(--success)'; }
+    if (Array.isArray(d.slots)) {
+      customSoundSlots = d.slots;
+      refreshSoundDropdowns();
+      renderCustomSoundSlots();
+      if (loadedConfig) {
+        if (loadedConfig.goalSoundId !== undefined) document.getElementById('selGoalSound').value = String(loadedConfig.goalSoundId);
+        if (loadedConfig.oppSoundId !== undefined) document.getElementById('selOppSound').value = String(loadedConfig.oppSoundId);
+        if (loadedConfig.ppSoundId !== undefined) document.getElementById('selPpSound').value = String(loadedConfig.ppSoundId);
+        if (loadedConfig.buzzerSoundId !== undefined) document.getElementById('selBuzzerSound').value = String(loadedConfig.buzzerSoundId);
+        if (loadedConfig.intermSoundId !== undefined) document.getElementById('selIntermSound').value = String(loadedConfig.intermSoundId);
+        if (loadedConfig.winSoundId !== undefined) document.getElementById('selWinSound').value = String(loadedConfig.winSoundId);
+      }
     }
   }).catch(() => {});
 }
-refreshHornInfo();
+refreshSoundsInfo();
 
 async function decodeAndSliceAudio(file, startSec, lenSec) {
   const ab = await file.arrayBuffer();
@@ -3817,25 +4406,28 @@ window.uploadCustomHorn = async function() {
   const inp = document.getElementById('hornAudioFile');
   const prog = document.getElementById('hornUploadProgress');
   const btn = document.getElementById('btnUploadHorn');
+  const slot = parseInt(document.getElementById('uploadSlotSelect').value, 10) || 0;
+  const clipName = (document.getElementById('uploadSoundName').value || '').trim() || (inp && inp.files[0] ? inp.files[0].name.replace(/\.[^.]+$/, '').slice(0, 23) : `Custom Sound ${slot + 1}`);
+  const reqRate = parseInt(document.getElementById('uploadSampleRate').value, 10) || 16000;
   if (!inp || !inp.files[0]) { if (prog) prog.textContent = 'Select an audio file first.'; return; }
   const startSec = parseFloat(document.getElementById('hornStartSec').value) || 0;
-  const lenSec = parseFloat(document.getElementById('hornLenSec').value) || 10;
+  const lenSec = parseFloat(document.getElementById('hornLenSec').value) || 8;
   if (btn) btn.disabled = true;
-  if (prog) prog.textContent = '⏳ Decoding & compressing to 16 kHz ADPCM...';
+  if (prog) prog.textContent = `⏳ Decoding & compressing (${(reqRate/1000).toFixed(1)} kHz ADPCM)...`;
   try {
     const { mono, sampleRate, ctx } = await decodeAndSliceAudio(inp.files[0], startSec, lenSec);
     try { await ctx.close(); } catch(_) {}
-    let packed = encodeGlh1Adpcm(mono, sampleRate, 16000);
-    if (packed.length > 102000) packed = encodeGlh1Adpcm(mono, sampleRate, 12000);
+    let packed = encodeGlh1Adpcm(mono, sampleRate, reqRate);
+    if (packed.length > 102000) packed = encodeGlh1Adpcm(mono, sampleRate, 11025);
     const fd = new FormData();
-    fd.append('horn', new Blob([packed], { type: 'application/octet-stream' }), 'horn.adpcm');
-    if (prog) prog.textContent = `⬆️ Uploading ${Math.round(packed.length / 1024)} KB...`;
-    const r = await fetch('/api/horn-upload', { method: 'POST', body: fd });
+    fd.append('horn', new Blob([packed], { type: 'application/octet-stream' }), `snd_${slot}.glh`);
+    if (prog) prog.textContent = `⬆️ Uploading ${Math.round(packed.length / 1024)} KB to Slot ${slot + 1}...`;
+    const r = await fetch(`/api/sound-upload?slot=${slot}&name=${encodeURIComponent(clipName)}`, { method: 'POST', body: fd });
     const d = await r.json();
     if (d.success) {
-      if (prog) prog.textContent = `✅ Uploaded (${Math.round(d.sizeBytes / 1024)} KB)!`;
-      showToast('🎺 Custom goal horn saved!');
-      refreshHornInfo();
+      if (prog) prog.textContent = `✅ Saved to Slot ${slot + 1} (${Math.round(d.sizeBytes / 1024)} KB)!`;
+      showToast(`🔊 Saved "${clipName}" to Slot ${slot + 1}`);
+      refreshSoundsInfo();
     } else {
       if (prog) prog.textContent = '❌ ' + (d.error || 'Upload failed');
     }
@@ -3846,12 +4438,12 @@ window.uploadCustomHorn = async function() {
   }
 };
 
-window.deleteCustomHorn = function() {
-  fetch('/api/horn-delete', { method: 'POST' })
+window.deleteSoundSlot = function(slot) {
+  fetch(`/api/sound-delete?slot=${slot}`, { method: 'POST' })
     .then(r => r.json())
     .then(() => {
-      showToast('🎺 Reverted to built-in synth horn');
-      refreshHornInfo();
+      showToast(`🗑️ Cleared Slot ${slot + 1}`);
+      refreshSoundsInfo();
     }).catch(() => {});
 };
 </script>

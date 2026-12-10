@@ -100,7 +100,9 @@ private:
   unsigned long lastClockTick;
   bool initialSnapshot;
   uint16_t broadcastDelaySec;
+  uint8_t postGameDelayMin;
   unsigned long finalDetectedMillis;
+  unsigned long finalEnteredMillis;
   bool winCelebrated;
   volatile bool paused;
   volatile bool forcePollRequested;
@@ -256,6 +258,7 @@ private:
     pollIntervalMs = 2000;
     lastPollTime = 0;
     finalDetectedMillis = 0;
+    finalEnteredMillis = 0;
     winCelebrated = false;
     tvHistHead = 0;
     tvHistCount = 0;
@@ -271,7 +274,9 @@ public:
                 lastClockTick(0),
                 initialSnapshot(true),
                 broadcastDelaySec(0),
+                postGameDelayMin(10),
                 finalDetectedMillis(0),
+                finalEnteredMillis(0),
                 winCelebrated(false),
                 paused(false),
                 forcePollRequested(false),
@@ -316,6 +321,21 @@ public:
     lock();
     broadcastDelaySec = delaySec;
     unlock();
+  }
+
+  void setPostGameDelayMin(uint8_t mins) {
+    lock();
+    postGameDelayMin = (mins > 60) ? 60 : mins;
+    unlock();
+  }
+
+  bool isGameToday(const String &ymd) {
+    lock();
+    bool res = (currentStatus.state == STATE_LIVE ||
+                currentStatus.state == STATE_PREGAME ||
+                (upcoming.valid && ymd.length() == 10 && upcoming.date == ymd));
+    unlock();
+    return res;
   }
 
   void reset() {
@@ -532,9 +552,17 @@ private:
     int gameIdSnapshot = currentStatus.gameId;
     NhlGameState stateSnapshot = currentStatus.state;
     unsigned long finalDetSnapshot = finalDetectedMillis;
+    unsigned long finalEntSnapshot = finalEnteredMillis;
+    uint8_t postDelaySnap = postGameDelayMin;
     unlock();
 
-    if (gameIdSnapshot == 0 || (stateSnapshot == STATE_FINAL && finalDetSnapshot == 0) || stateSnapshot == STATE_NO_GAME) {
+    bool finalReadyToAdvance = false;
+    if (stateSnapshot == STATE_FINAL && finalDetSnapshot == 0) {
+      unsigned long waitMs = (unsigned long)postDelaySnap * 60000UL;
+      finalReadyToAdvance = (finalEntSnapshot == 0) || (now >= finalEntSnapshot && (now - finalEntSnapshot) >= waitMs);
+    }
+
+    if (gameIdSnapshot == 0 || finalReadyToAdvance || stateSnapshot == STATE_NO_GAME) {
       discoverGame(teamSnapshot, genSnapshot);
     } else {
       pollGameCenter(teamSnapshot, gameIdSnapshot, genSnapshot);
@@ -556,7 +584,7 @@ private:
         pollIntervalMs = (finalDetectedMillis > 0) ? 3000 : (currentStatus.inIntermission ? 15000 : 3000);
         break;
       case STATE_FINAL:
-        pollIntervalMs = 60000UL * 30; // 30 min
+        pollIntervalMs = (finalEnteredMillis > 0) ? 30000UL : (60000UL * 30);
         break;
       default:
         pollIntervalMs = 15000;
@@ -616,8 +644,10 @@ private:
 
     int searchPos = gamesPos + 8;
     bool foundActive = false;
-    UpcomingGame bestUpcoming;
-    bestUpcoming.valid = false;
+    UpcomingGame bestFuture;
+    bestFuture.valid = false;
+    UpcomingGame lastFinished;
+    lastFinished.valid = false;
 
     while (searchPos < (int)payload.length()) {
       int gameStart = payload.indexOf("{\"id\":", searchPos);
@@ -698,21 +728,32 @@ private:
         break;
       }
 
-      if (gState == "FUT" || gState == "PRE" || gState == "FINAL" || gState == "OFF") {
-        if (!bestUpcoming.valid) {
-          bestUpcoming = gCandidate;
+      if (gState == "PRE" || gState == "FUT") {
+        if (!bestFuture.valid) {
+          bestFuture = gCandidate;
         }
+      } else if (gState == "FINAL" || gState == "OFF" || gState == "OVER") {
+        lastFinished = gCandidate;
       }
     }
 
     if (!foundActive) {
-      if (bestUpcoming.valid) {
-        upcoming = bestUpcoming;
-        currentStatus.gameId = bestUpcoming.gameId;
-        if (bestUpcoming.gameState == "PRE") {
+      UpcomingGame picked;
+      picked.valid = false;
+      if (bestFuture.valid) {
+        picked = bestFuture;
+      } else if (lastFinished.valid) {
+        picked = lastFinished;
+      }
+
+      if (picked.valid) {
+        upcoming = picked;
+        currentStatus.gameId = picked.gameId;
+        finalEnteredMillis = 0;
+        if (picked.gameState == "PRE") {
           currentStatus.state = STATE_PREGAME;
           pollIntervalMs = 15000;
-        } else if (bestUpcoming.gameState == "FINAL" || bestUpcoming.gameState == "OFF") {
+        } else if (picked.gameState == "FINAL" || picked.gameState == "OFF" || picked.gameState == "OVER") {
           currentStatus.state = STATE_FINAL;
           pollIntervalMs = 60000UL * 30;
         } else {
@@ -720,12 +761,13 @@ private:
           pollIntervalMs = 60000UL * 10;
         }
         Serial.printf("[NHL] Upcoming: %s vs %s on %s at %s (Venue: %s, TV: %s)\n",
-                      bestUpcoming.isHome ? bestUpcoming.opponent.c_str() : team.c_str(),
-                      bestUpcoming.isHome ? team.c_str() : bestUpcoming.opponent.c_str(),
-                      bestUpcoming.date.c_str(), bestUpcoming.timeUTC.c_str(),
-                      bestUpcoming.venue.c_str(), bestUpcoming.broadcasts.c_str());
+                      picked.isHome ? picked.opponent.c_str() : team.c_str(),
+                      picked.isHome ? team.c_str() : picked.opponent.c_str(),
+                      picked.date.c_str(), picked.timeUTC.c_str(),
+                      picked.venue.c_str(), picked.broadcasts.c_str());
       } else {
         upcoming.valid = false;
+        finalEnteredMillis = 0;
         currentStatus.state = STATE_NO_GAME;
         pollIntervalMs = 60000UL * 30;
       }
@@ -833,6 +875,7 @@ private:
         if (millis() - finalDetectedMillis >= (unsigned long)broadcastDelaySec * 1000UL) {
           currentStatus.state = STATE_FINAL;
           finalDetectedMillis = 0;
+          if (finalEnteredMillis == 0) finalEnteredMillis = millis();
         }
       } else {
         currentStatus.state = STATE_FINAL;

@@ -243,6 +243,46 @@ void testImaAdpcmRoundTrip() {
   std::printf("  [PASS] IMA ADPCM encode/decode round-trip (RMSE=%.1f on 18000-peak tone)\n", rmse);
 }
 
+void testSchedulePriority() {
+  struct SchedItem { int id; const char *state; };
+  std::vector<SchedItem> week = {
+    {2026020450, "OFF"},
+    {2026020465, "FUT"},
+    {2026020480, "FUT"}
+  };
+  int bestFuture = 0, lastFinished = 0;
+  for (const auto &g : week) {
+    if (std::strcmp(g.state, "PRE") == 0 || std::strcmp(g.state, "FUT") == 0) {
+      if (bestFuture == 0) bestFuture = g.id;
+    } else if (std::strcmp(g.state, "FINAL") == 0 || std::strcmp(g.state, "OFF") == 0) {
+      lastFinished = g.id;
+    }
+  }
+  int picked = bestFuture ? bestFuture : lastFinished;
+  assert(picked == 2026020465); // Must skip yesterday's OFF game when FUT exists
+  std::puts("  [PASS] schedule priority skips OFF/FINAL when PRE/FUT exists");
+}
+
+bool isHourInQuietWindow(int h, int st, int en) {
+  if (st == en) return false;
+  if (st < en) return (h >= st && h < en);
+  return (h >= st || h < en);
+}
+
+void testQuietHoursAndDnrgbHeader() {
+  assert(isHourInQuietWindow(23, 23, 8));
+  assert(isHourInQuietWindow(3, 23, 8));
+  assert(!isHourInQuietWindow(8, 23, 8));
+  assert(!isHourInQuietWindow(19, 23, 8));
+  assert(isHourInQuietWindow(14, 13, 16));
+  assert(!isHourInQuietWindow(17, 13, 16));
+
+  uint16_t startLed = 300;
+  uint8_t hdr[4] = {4, 2, (uint8_t)((startLed >> 8) & 0xFF), (uint8_t)(startLed & 0xFF)};
+  assert(hdr[0] == 4 && hdr[1] == 2 && hdr[2] == 0x01 && hdr[3] == 0x2C);
+  std::puts("  [PASS] display quiet hours wrap-around + DNRGB start_led encoding");
+}
+
 } // namespace gltest
 
 int main() {
@@ -252,6 +292,8 @@ int main() {
   gltest::testPuckDropBackfill();
   gltest::testEndOfPeriodHold();
   gltest::testImaAdpcmRoundTrip();
+  gltest::testSchedulePriority();
+  gltest::testQuietHoursAndDnrgbHeader();
   std::puts("ALL TESTS PASSED.");
   return 0;
 }

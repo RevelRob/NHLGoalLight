@@ -1,4 +1,4 @@
-# Project Roadmap & Future Enhancements (`v1.1.0.33-beta`)
+# Project Roadmap & Future Enhancements (`v1.1.0.41-beta`)
 
 This document tracks completed V3 hardware/firmware milestones and upcoming features for **Revel NHL Goal Light**.
 
@@ -9,10 +9,10 @@ This document tracks completed V3 hardware/firmware milestones and upcoming feat
 ```mermaid
 timeline
     title Project Evolution
-    Phase 1 : V3 Carrier PCB Rev 4.12 & Lift-Off Enclosure : MAX98357A I2S Synth : 5-Tab PWA Web Portal : Adaptive NHL Polling : Manual & Cloud OTA : Web Flasher
-    Phase 2 : TV Broadcast Delay & Feed-Lag Sync : Core 0 NHL Polling & Telemetry : 71 FPS Halogen Beacon & 9 Idle Modes : Power Play & Intermission : WLED UDP Sync : Improv USB Wi-Fi & Stable/Beta Flasher
-    Phase 3 : Native GC9A01 1.28" Round LCD Driver & Bench Test Studio : min_spiffs 1.9 MB OTA Partitioning : MicroSD MP3 Playback & Team Logos
-    Phase 4 : GitHub Actions CI/CD (Done) : Home Assistant MQTT Discovery : ESP-NOW Multi-Light Mesh
+    Phase 1 : V3 Carrier PCB Rev 4.12 & Lift-Off Enclosure : MAX98357A I2S Synth : PWA Web Portal : Adaptive NHL Polling : Manual & Cloud OTA : Web Flasher
+    Phase 2 : TV Broadcast Delay & Feed-Lag Sync : Core 0 NHL Polling & Telemetry : 71 FPS Halogen Beacon & 12 Idle Modes : Power Play & Intermission : Multi-WLED Range & JSON Sync : Improv USB Wi-Fi
+    Phase 3 : Native GC9A01 Round LCD & Display Sleep Policy : Multi-Slot Sounds Tab & Unified Per-Event Matrix : min_spiffs 1.9 MB OTA : MicroSD MP3 & Community Sound Packs
+    Phase 4 : GitHub Actions CI/CD (Done) : Multi-League Expansion (PWHL / AHL / MLB / NFL / NBA / MLS) : Home Assistant MQTT Discovery : ESP-NOW Multi-Light Mesh
 ```
 
 ---
@@ -44,7 +44,10 @@ timeline
 - [x] **Power Play (`situationCode`), Live Event Wiring & Granular Mute**:
   - Live `situationCode` man-advantage parsing in `NhlClient.h` triggering Gold/Team Power Play waves and charge audio.
   - Wired `alert_opponent_sound`, `LED_PERIOD_BUZZER`, live `alert_intermission` glow transitions (`Calm Breathe`, `Dim Solid`, `Dark Off`), and **Mute This Game** (`Audio` / `Lights` / `Display` / `All`).
-- [x] **Companion Whole-House WLED UDP Sync**: Real-time `DNRGB` (`UDP 21324`) streaming (`Events Only` or `Always Mirror`).
+- [x] **Companion Whole-House WLED Multi-Controller Sync (`v1.1.0.41-beta`)**: Configure up to 4 WLED controllers individually via **50 FPS LED Range (`DNRGB`, custom `start_led` + `led_count`)** or **Segment / Preset JSON API** with automatic previous-state capture & restore.
+- [x] **WLED-Inspired 71 FPS Effects (`v1.1.0.41-beta`)**: Added **Theater Chase Marquee**, **Sparkle / Fireworks**, **Larson Scanner**, **Ice Waves (Pacifica)**, **Colorwaves / Plasma**, and **Meteor Rain** across idle and event animations (`23` per-animation speed slots).
+- [x] **Dedicated Sounds Tab & Unified Per-Event Matrix (`v1.1.0.41-beta`)**: Browser audio trimmer/uploader (`11 kHz` / `16 kHz` `GLH1` ADPCM) across `4` LittleFS slots + 7 built-in synths (`Brass` & `Foghorn` added), with per-event sound, volume override, light effect, color, speed, display toggle, visualiser preview, and 1-tap Test button.
+- [x] **Schedule Rollover & Configurable Post-Game Advance (`v1.1.0.41-beta`)**: Local-date `/api/today-games?date=YYYY-MM-DD`, future-game (`PRE`/`FUT`) schedule priority, and configurable `0–60 min` wait after Final before advancing Upcoming Game.
 
 ---
 
@@ -57,16 +60,18 @@ V3 hardware (`01_V3` bezel + `22_GC9A01_Rear_Retainer_Clip` + `J_LCD` 1-to-1 `1�
 - [x] **Flash Partition Expansion (`min_spiffs` 1.9 MB × 2 OTA Slots)**:
   - Migrated `4 MB` builds in `v1.1.0.34-beta` to **`min_spiffs`** (`1,966,080` bytes / `1.9 MB` × 2 OTA slots, keeping NVS untouched at `0x9000`) — `1,293,603 / 1,966,080 bytes` (**`65%`**, **`~656.7 KB` free**), plus runtime flash/partition telemetry in System & `#tab-dev` and OTA partition size guards.
   - Existing boards upgrading from the legacy `1.25 MB` layout only need a one-time USB Web Flasher update (leaving "Erase device" unchecked preserves Wi-Fi & settings).
-- [ ] **MicroSD MP3 / WAV Playback & Team Graphics (`U3` `GPIO 10–13`)**:
-  - Stream team-specific `.mp3`/`.wav` goal horns and 16-bit RGB565 team logos (`logo_240.bin`) from the V3 3.3V-direct Mini MicroSD module (`ENABLE_MICROSD_MODULE 1`), plus GitHub remote asset sync ([REMOTE_ASSETS_SYNC.md](REMOTE_ASSETS_SYNC.md)).
-- [ ] **Pre-Game Notification, Night Mode & Multi-Team**:
-  - Scheduled dimming / quiet hours for late games and optional secondary team tracking.
+- [x] **Display Sleep Policies & Night Backlight Notes (`v1.1.0.41-beta`)**: Software `DISPOFF + SLPIN` toggle (`POST /api/display-power`) and automated policies (**Always On**, **Game Day Only**, **Active Game Only**, **Night Quiet Hours**) via NTP; planned hardware `AO3401` MOSFET power switch on `GPIO 8` for true 0-lumen off on future PCB revisions.
+- [ ] **MicroSD MP3 / WAV Playback & Companion GitHub Sound Packs (`U3` `GPIO 10–13`)**:
+  - Stream full-length `.mp3`/`.wav` goal horns and 16-bit RGB565 team logos (`logo_240.bin`) from the V3 3.3V-direct Mini MicroSD module (`ENABLE_MICROSD_MODULE 1`), plus GitHub remote asset sync ([REMOTE_ASSETS_SYNC.md](REMOTE_ASSETS_SYNC.md)).
+- [ ] **Pre-Game Notification & Secondary Team**:
+  - Scheduled optional secondary team tracking (`ntfy` pre-game prompts + Standby auto-off already shipped in `v1.1.0.40-beta`).
 
 ---
 
-## 📍 Phase 4: CI/CD, Home Assistant & ESP-NOW Multi-Light Sync 📡
+## 📍 Phase 4: CI/CD, Multi-League Expansion, Home Assistant & ESP-NOW 📡
 
 - [x] **Automated GitHub Actions Firmware Builds**: [`.github/workflows/release.yml`](.github/workflows/release.yml) compiles `NHL_Goal_Light.ino`, publishes `firmware.bin` + `merged.bin` to GitHub Releases, and updates `docs/` manifests on `v*` tags.
+- [ ] **Multi-League & Multi-Sport Expansion**: Modular sports data provider interface supporting additional hockey leagues (**PWHL**, **AHL**, **CHL**) and other major sports (**MLB**, **NFL**, **NBA**, **MLS**) with league-appropriate celebration & scoring triggers.
 - [ ] **Home Assistant MQTT Integration**: MQTT auto-discovery (`light`, `sensor`, `button`, `select`) now enabled by the `min_spiffs` partition headroom.
 - [ ] **ESP-NOW Wireless Mesh (Master & Satellite Beacons)**:
   - Sub-5 ms peer-to-peer ESP-NOW broadcast from a Master Goal Light (running NHL polling + TV delay buffer) to Satellite units in other rooms, with independent satellite volume/brightness/celebration profiles.

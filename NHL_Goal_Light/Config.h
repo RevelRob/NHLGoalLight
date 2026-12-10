@@ -1,8 +1,9 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.40-beta"
+#define FIRMWARE_VERSION     "1.1.0.41-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
+#define MAX_WLED_DEVICES     4
 
 // =====================================================
 // PIN DEFINITIONS - Tailored for ESP32-S3 Super Mini
@@ -101,7 +102,25 @@ enum AnimSpeedSlot : uint8_t {
   SPD_IDLE_AURORA    = 14,
   SPD_IDLE_FIRE      = 15,
   SPD_IDLE_SNOW      = 16,
-  ANIM_SPEED_COUNT   = 17
+  SPD_GOAL_CHASE     = 17,
+  SPD_GOAL_FIREWORKS = 18,
+  SPD_GOAL_SCANNER   = 19,
+  SPD_IDLE_ICEWAVES  = 20,
+  SPD_IDLE_COLORWAVES= 21,
+  SPD_IDLE_METEOR    = 22,
+  ANIM_SPEED_COUNT   = 23
+};
+
+struct WledDeviceConfig {
+  bool enabled;
+  char name[24];
+  char host[48];
+  uint8_t mode;       // 0 = DNRGB LED Range (UDP 21324), 1 = JSON Segment / Preset (/json/state)
+  bool events_only;   // true = Events Only, false = Always Mirror
+  uint16_t start_led; // 0..999 (DNRGB start LED index)
+  uint16_t led_count; // 1..300
+  uint8_t segment_id; // 0..15 (WLED JSON segment id)
+  uint8_t preset_id;  // 0 = auto team/event color & fx, 1..250 = WLED preset ID
 };
 
 struct SystemConfig {
@@ -118,6 +137,11 @@ struct SystemConfig {
   uint8_t display_rotation;  // GC9A01 orientation 0..3 (0/90/180/270 deg)
   bool display_mirror;       // Flip horizontal scan (alternate GC9A01 glass)
   uint8_t display_brightness;// GC9A01 software color brightness 20..255
+  uint8_t display_sleep_policy; // 0=Always On, 1=Game Day Only, 2=Active Game Only, 3=Night Quiet Hours
+  uint8_t display_quiet_start;  // 0..23 hour local
+  uint8_t display_quiet_end;    // 0..23 hour local
+  bool display_manual_off;      // Instant software Display On/Off toggle
+  int16_t tz_offset_min;        // Browser local UTC offset in minutes (default -300 EST)
 
   // LED Geometry & Orientation (Lights Tab)
   uint16_t num_leds;           // Derived total pixel count (4 to 300)
@@ -135,46 +159,77 @@ struct SystemConfig {
   bool led_vertical_flip;      // Flip Bottom <-> Top for spiral
   uint8_t strip_pos[4];        // Physical 45° corner (0=45° FL, 1=135° BL, 2=225° BR, 3=315° FR) per wired segment 0..3
   bool strip_top_down[4];      // Wired direction per segment 0..3 (false=Bottom->Top, true=Top->Bottom)
-  uint8_t idle_effect;         // 0=Dark / Off, 1=Team Breathe, 2=Solid Team, 3=Candle, 4=Orbit, 5=Team Stripes, 6=Aurora, 7=Yule Fire, 8=Snowfall
+  uint8_t idle_effect;         // 0=Dark, 1=Breathe, 2=Solid, 3=Candle, 4=Orbit, 5=Stripes, 6=Aurora, 7=Fire, 8=Snow, 9=IceWaves, 10=Colorwaves, 11=Meteor
 
   // Master Levels & Celebration
   uint8_t brightness;          // 0-255 scale
   uint8_t volume_index;        // 0-5 scale
   uint8_t celebration_sec;     // 5-30 seconds
-  uint8_t effect_style;        // 0=Rotating Halogen Beacon, 1=Arena Strobe, 2=Team Colour Breathe, 3=Dual Siren Flasher, 4=Heartbeat Pulse
+  uint8_t effect_style;        // 0=Halogen, 1=Strobe, 2=Breathe, 3=DualSiren, 4=Heartbeat, 5=Chase, 6=Fireworks, 7=Scanner
   bool goal_classic_red;       // false=Team Colours, true=Classic Goal Light Red
   uint8_t beacon_profile;      // 0=Classic Halogen, 1=Symmetric Smooth, 2=Sharp Tail
   bool beacon_dual;            // false=Single reflector, true=Dual opposed reflectors (180 deg)
+  bool goal_lights_enabled;
+  bool goal_display_enabled;
+  uint8_t goal_sound_id;       // 0=None, 1..7=Synths, 10..13=Custom Slots 0..3
+  uint8_t goal_volume;         // 0=Master, 1..5=Override
 
   // Event Action Flags & Options (Events Tab)
   bool alert_opponent_goal;       // Alert on opponent goals
-  bool alert_opponent_sound;      // Sound tone on opponent goal
+  bool alert_opponent_sound;      // Legacy mirrored from opp_sound_id != 0
   uint8_t alert_opponent_color;   // 0=Subdued Amber, 1=Red Warning
+  bool opp_lights_enabled;
+  bool opp_display_enabled;
+  uint8_t opp_effect;             // 0=Native, 1..8=Goal celebration patterns
+  uint8_t opp_sound_id;
+  uint8_t opp_volume;
 
   bool alert_power_play;          // Alert on power play
-  bool alert_power_play_sound;    // Sound fanfare on power play
+  bool alert_power_play_sound;    // Legacy mirrored from pp_sound_id != 0
   uint8_t alert_power_play_color; // 0=Vibrant Gold, 1=Team Colours
+  bool pp_lights_enabled;
+  bool pp_display_enabled;
+  uint8_t pp_effect;
+  uint8_t pp_sound_id;
+  uint8_t pp_volume;
 
   bool alert_period_buzzer;       // Buzzer on period end/start
-  bool alert_period_buzzer_sound; // Sound arena horn buzzer
+  bool alert_period_buzzer_sound; // Legacy mirrored from buzzer_sound_id != 0
   uint8_t alert_period_buzzer_color; // 0=Classic Red, 1=Team Colours
+  bool buzzer_lights_enabled;
+  bool buzzer_display_enabled;
+  uint8_t buzzer_effect;
+  uint8_t buzzer_sound_id;
+  uint8_t buzzer_volume;
 
   bool alert_intermission;        // Intermission lighting mode
   uint8_t alert_intermission_style; // 0=Calm Breathe, 1=Dim Solid, 2=Dark Off
+  bool intermission_display_enabled;
+  uint8_t intermission_sound_id;
+  uint8_t intermission_volume;
 
   bool alert_game_win;            // Extended victory celebration
-  bool alert_game_win_sound;      // Victory fanfare horn
-  uint8_t alert_game_win_effect;  // 0=Rainbow Wheel, 1=Rotating Beacon, 2=Arena Strobe
+  bool alert_game_win_sound;      // Legacy mirrored from win_sound_id != 0
+  uint8_t alert_game_win_effect;  // 0=Rainbow Wheel, 1..8=Goal celebration patterns
+  bool win_lights_enabled;
+  bool win_display_enabled;
+  uint8_t win_sound_id;
+  uint8_t win_volume;
 
-  // Broadcast Synchronisation
+  // Broadcast Synchronisation & Schedule Rollover
   uint16_t broadcast_delay_sec;   // TV broadcast delay buffer (0 to 180 seconds)
   uint8_t feed_lag_sec;           // Learned NHL API upstream delay compensation (0..25 seconds)
+  uint8_t post_game_delay_min;    // Minutes after Final before advancing Upcoming Game (0..60, default 10)
 
-  // Companion WLED UDP Sync (DNRGB port 21324)
+  // Companion WLED Multi-Controller Sync
   bool wled_enabled;
-  bool wled_events_only;
-  char wled_host[128];
-  uint16_t wled_leds;
+  bool wled_events_only;          // Legacy fallback
+  char wled_host[128];            // Legacy fallback
+  uint16_t wled_leds;             // Legacy fallback
+  WledDeviceConfig wled_devices[MAX_WLED_DEVICES];
+
+  // Custom Sound Slot Names (LittleFS /snd_0.glh .. /snd_3.glh)
+  char sound_names[4][24];
 
   // Pre-Game Notifications (ntfy) & Optional Standby Mode
   bool ntfy_enabled;
@@ -234,11 +289,36 @@ inline void clampGeometryConfig(SystemConfig &cfg) {
     else if (cfg.anim_speed[i] < 25) cfg.anim_speed[i] = 25;
     else if (cfg.anim_speed[i] > 250) cfg.anim_speed[i] = 250;
   }
-  if (cfg.idle_effect > 8) cfg.idle_effect = 1;
+  if (cfg.idle_effect > 11) cfg.idle_effect = 1;
+  if (cfg.effect_style > 7) cfg.effect_style = 0;
+  if (cfg.opp_effect > 8) cfg.opp_effect = 0;
+  if (cfg.pp_effect > 8) cfg.pp_effect = 0;
+  if (cfg.buzzer_effect > 8) cfg.buzzer_effect = 0;
+  if (cfg.alert_game_win_effect > 8) cfg.alert_game_win_effect = 0;
+  if (cfg.goal_volume > 5) cfg.goal_volume = 0;
+  if (cfg.opp_volume > 5) cfg.opp_volume = 0;
+  if (cfg.pp_volume > 5) cfg.pp_volume = 0;
+  if (cfg.buzzer_volume > 5) cfg.buzzer_volume = 0;
+  if (cfg.intermission_volume > 5) cfg.intermission_volume = 0;
+  if (cfg.win_volume > 5) cfg.win_volume = 0;
   if (cfg.beacon_profile > 2) cfg.beacon_profile = 0;
   if (cfg.feed_lag_sec > 25) cfg.feed_lag_sec = 25;
+  if (cfg.post_game_delay_min > 60) cfg.post_game_delay_min = 60;
+  if (cfg.display_sleep_policy > 3) cfg.display_sleep_policy = 0;
+  if (cfg.display_quiet_start > 23) cfg.display_quiet_start = 23;
+  if (cfg.display_quiet_end > 23) cfg.display_quiet_end = 8;
   if (cfg.wled_leds < 1) cfg.wled_leds = 60;
   else if (cfg.wled_leds > 300) cfg.wled_leds = 300;
+  for (int i = 0; i < MAX_WLED_DEVICES; i++) {
+    if (cfg.wled_devices[i].mode > 1) cfg.wled_devices[i].mode = 0;
+    if (cfg.wled_devices[i].start_led > 999) cfg.wled_devices[i].start_led = 999;
+    if (cfg.wled_devices[i].led_count < 1) cfg.wled_devices[i].led_count = 60;
+    else if (cfg.wled_devices[i].led_count > 300) cfg.wled_devices[i].led_count = 300;
+    if (cfg.wled_devices[i].segment_id > 15) cfg.wled_devices[i].segment_id = 0;
+    if (cfg.wled_devices[i].preset_id > 250) cfg.wled_devices[i].preset_id = 0;
+    cfg.wled_devices[i].name[sizeof(cfg.wled_devices[i].name) - 1] = '\0';
+    cfg.wled_devices[i].host[sizeof(cfg.wled_devices[i].host) - 1] = '\0';
+  }
   cfg.display_rotation &= 0x03;
   if (cfg.display_brightness < 20) cfg.display_brightness = 20;
   cfg.num_leds = calcTotalLeds(cfg);
@@ -258,6 +338,11 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.display_rotation = 0;
   cfg.display_mirror = false;
   cfg.display_brightness = 220;
+  cfg.display_sleep_policy = 0;
+  cfg.display_quiet_start = 23;
+  cfg.display_quiet_end = 8;
+  cfg.display_manual_off = false;
+  cfg.tz_offset_min = -300;
 
   cfg.led_layout = LED_LAYOUT_RING;
   cfg.ring_leds = NUM_LEDS_DEFAULT;
@@ -285,32 +370,73 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.goal_classic_red = false; // Default to Team Colours (toggle to Classic Red)
   cfg.beacon_profile = 0; // Classic Halogen
   cfg.beacon_dual = false;
+  cfg.goal_lights_enabled = true;
+  cfg.goal_display_enabled = true;
+  cfg.goal_sound_id = 1;
+  cfg.goal_volume = 0;
 
   cfg.alert_opponent_goal = false;
   cfg.alert_opponent_sound = true;
   cfg.alert_opponent_color = 0; // Subdued Amber
+  cfg.opp_lights_enabled = true;
+  cfg.opp_display_enabled = true;
+  cfg.opp_effect = 0;
+  cfg.opp_sound_id = 7;
+  cfg.opp_volume = 0;
 
   cfg.alert_power_play = true;
   cfg.alert_power_play_sound = true;
   cfg.alert_power_play_color = 0; // Vibrant Gold
+  cfg.pp_lights_enabled = true;
+  cfg.pp_display_enabled = true;
+  cfg.pp_effect = 0;
+  cfg.pp_sound_id = 4;
+  cfg.pp_volume = 0;
 
   cfg.alert_period_buzzer = true;
   cfg.alert_period_buzzer_sound = true;
   cfg.alert_period_buzzer_color = 0; // Classic Red
+  cfg.buzzer_lights_enabled = true;
+  cfg.buzzer_display_enabled = true;
+  cfg.buzzer_effect = 0;
+  cfg.buzzer_sound_id = 5;
+  cfg.buzzer_volume = 0;
 
   cfg.alert_intermission = true;
   cfg.alert_intermission_style = 0; // Calm Breathe
+  cfg.intermission_display_enabled = true;
+  cfg.intermission_sound_id = 0;
+  cfg.intermission_volume = 0;
 
   cfg.alert_game_win = true;
   cfg.alert_game_win_sound = true;
   cfg.alert_game_win_effect = 0; // Rainbow
+  cfg.win_lights_enabled = true;
+  cfg.win_display_enabled = true;
+  cfg.win_sound_id = 6;
+  cfg.win_volume = 0;
 
   cfg.broadcast_delay_sec = 0;
   cfg.feed_lag_sec = 6;
+  cfg.post_game_delay_min = 10;
   cfg.wled_enabled = false;
   cfg.wled_events_only = true;
   cfg.wled_host[0] = '\0';
   cfg.wled_leds = 60;
+  for (int i = 0; i < MAX_WLED_DEVICES; i++) {
+    cfg.wled_devices[i].enabled = false;
+    snprintf(cfg.wled_devices[i].name, sizeof(cfg.wled_devices[i].name), "WLED %d", i + 1);
+    cfg.wled_devices[i].host[0] = '\0';
+    cfg.wled_devices[i].mode = 0;
+    cfg.wled_devices[i].events_only = true;
+    cfg.wled_devices[i].start_led = 0;
+    cfg.wled_devices[i].led_count = 60;
+    cfg.wled_devices[i].segment_id = 0;
+    cfg.wled_devices[i].preset_id = 0;
+  }
+  for (int i = 0; i < 4; i++) {
+    snprintf(cfg.sound_names[i], sizeof(cfg.sound_names[i]), "Custom Sound %d", i + 1);
+  }
   cfg.ntfy_enabled = false;
   cfg.ntfy_topic[0] = '\0';
   cfg.ask_before_game = false;

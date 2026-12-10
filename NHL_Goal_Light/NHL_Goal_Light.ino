@@ -103,6 +103,8 @@ char ntfyMatchupBuf[32] = "";
 File hornUploadFile;
 uint32_t hornUploadBytes = 0;
 bool hornUploadErr = false;
+uint8_t hornUploadSlot = 0;
+bool goalSoundExplicitlySet = false;
 
 const char* getActiveTeamAbbrev() {
   return (cheerTeam[0] != '\0') ? cheerTeam : config.primary_team;
@@ -153,6 +155,10 @@ void triggerGameWin();
 void triggerPeriodAction();
 void parseStripMappingJson(const String &body, SystemConfig &cfg);
 void parseAnimSpeedJson(const String &body, SystemConfig &cfg);
+void parseWledDevicesJson(const String &body, SystemConfig &cfg);
+void parseSoundNamesJson(const String &body, SystemConfig &cfg);
+void applyTimezoneConfig();
+bool evaluateDisplayPolicySleep(const GameStatus &gs);
 
 // =====================================================
 // SAFE STRING & JSON HELPERS
@@ -671,10 +677,17 @@ void setup() {
   // Initialise Audio (Core 0 FreeRTOS worker)
   audio.begin();
   audio.setVolumeIndex(config.volume_index);
+  if (audio.didMigrateLegacyHorn() && !goalSoundExplicitlySet) {
+    config.goal_sound_id = 10;
+    prefs.begin("goallight", false);
+    prefs.putUChar("g_snd", config.goal_sound_id);
+    prefs.end();
+  }
 
   // Initialise NHL API Client
   nhl.setTeam(getActiveTeamAbbrev());
   nhl.setBroadcastDelay(config.broadcast_delay_sec);
+  nhl.setPostGameDelayMin(config.post_game_delay_min);
 
   // Network Setup
   setupNetwork();
@@ -736,7 +749,7 @@ bool improvProvision(const String &ssid, const String &pass, String &outUrl) {
 
   if (WiFi.status() == WL_CONNECTED) {
     isApMode = false;
-    configTime(0, 0, "pool.ntp.org", "time.google.com");
+    applyTimezoneConfig();
     if (MDNS.begin(hostSlug)) {
       MDNS.setInstanceName(config.device_name);
       MDNS.addService("http", "tcp", 80);
@@ -788,15 +801,20 @@ void loop() {
   server.handleClient();
   leds.update();
 
-  // 5. Update NHL Game Clock ticker & GC9A01 Display
+  // 5. Update NHL Game Clock ticker & GC9A01 Display (plus sleep policy check)
   nhl.tick();
   static unsigned long lastDispTickMs = 0;
+  static unsigned long lastPolicyEvalMs = 0;
   if (!otaProgress.inProgress && (now - lastDispTickMs >= 250UL)) {
     lastDispTickMs = now;
     GameStatus dGs;
     UpcomingGame dUp;
     nhl.getTvDelayedStatus(dGs, config.broadcast_delay_sec);
     nhl.getUpcomingCopy(dUp);
+    if (now - lastPolicyEvalMs >= 1000UL || lastPolicyEvalMs == 0) {
+      lastPolicyEvalMs = now;
+      display.setPolicySleep(evaluateDisplayPolicySleep(dGs));
+    }
     display.update(now, dGs, dUp, isApMode);
   }
 
@@ -978,94 +996,121 @@ void loop() {
 }
 
 // =====================================================
-// EVENT ACTIONS
+// DISPLAY SLEEP POLICY & EVENT ACTIONS
 // =====================================================
+void applyTimezoneConfig() {
+  configTime((long)config.tz_offset_min * 60L, 0, "pool.ntp.org", "time.google.com");
+}
+
+bool evaluateDisplayPolicySleep(const GameStatus &gs) {
+  if (!config.hw_display_enabled) return false;
+  if (config.display_manual_off) return true;
+  if (config.display_sleep_policy == 0 || isApMode) return false;
+
+  if (config.display_sleep_policy == 2) {
+    return (gs.state != STATE_LIVE && gs.state != STATE_PREGAME);
+  }
+
+  time_t nowEp = time(nullptr);
+  if (nowEp < 1700000000L) return false; // Wait until NTP syncs
+  struct tm tInfo;
+  localtime_r(&nowEp, &tInfo);
+
+  if (config.display_sleep_policy == 1) {
+    char ymd[16];
+    snprintf(ymd, sizeof(ymd), "%04d-%02d-%02d", tInfo.tm_year + 1900, tInfo.tm_mon + 1, tInfo.tm_mday);
+    return !nhl.isGameToday(String(ymd));
+  }
+
+  if (config.display_sleep_policy == 3) {
+    uint8_t h = (uint8_t)tInfo.tm_hour;
+    uint8_t st = config.display_quiet_start;
+    uint8_t en = config.display_quiet_end;
+    if (st == en) return false;
+    if (st < en) return (h >= st && h < en);
+    return (h >= st || h < en);
+  }
+  return false;
+}
+
 void triggerGoalCelebration() {
-  eventLog.log("[EVENT] GOAL celebration (%us, style=%u, mute=0x%02X)",
-               config.celebration_sec, config.effect_style, gameMuteMask);
+  eventLog.log("[EVENT] GOAL celebration (%us, style=%u, snd=%u, mute=0x%02X)",
+               config.celebration_sec, config.effect_style, config.goal_sound_id, gameMuteMask);
 
   uint32_t durMs = (uint32_t)config.celebration_sec * 1000UL;
   if (durMs < 1000) durMs = 12000;
 
-  if (config.hw_speaker_enabled && !isGameAudioMuted()) {
-    audio.play(TRACK_GOAL_HORN, durMs);
+  if (config.hw_speaker_enabled && config.goal_sound_id > 0 && !isGameAudioMuted()) {
+    audio.playSoundId(config.goal_sound_id, durMs, config.goal_volume);
   }
 
-  if (config.hw_lights_enabled && !isGameLightsMuted()) {
-    LedMode mode = LED_BEACON_GOAL;
-    switch (config.effect_style) {
-      case 0: mode = LED_BEACON_GOAL; break;
-      case 1: mode = LED_STROBE_GOAL; break;
-      case 2: mode = LED_BREATHE_CELEBRATE; break;
-      case 3: mode = LED_SIREN_DUAL; break;
-      case 4: mode = LED_HEARTBEAT; break;
-      default: mode = LED_BEACON_GOAL; break;
-    }
-    leds.setMode(mode, durMs);
+  if (config.hw_lights_enabled && config.goal_lights_enabled && !isGameLightsMuted()) {
+    leds.setMode(LedEngine::goalStyleToMode(config.effect_style), durMs, 0, -1, 0);
   }
 
-  if (config.hw_display_enabled && !isGameDisplayMuted()) {
+  if (config.hw_display_enabled && config.goal_display_enabled && !isGameDisplayMuted()) {
     display.showEvent(DISP_EVENT_GOAL, durMs);
   }
 }
 
 void triggerOpponentGoal() {
-  eventLog.log("[EVENT] Opponent goal alert (mute=0x%02X)", gameMuteMask);
-  if (config.hw_speaker_enabled && config.alert_opponent_sound && !isGameAudioMuted()) {
-    audio.play(TRACK_OPPONENT_BUZZ);
+  eventLog.log("[EVENT] Opponent goal alert (fx=%u, snd=%u, mute=0x%02X)",
+               config.opp_effect, config.opp_sound_id, gameMuteMask);
+  if (config.hw_speaker_enabled && config.opp_sound_id > 0 && !isGameAudioMuted()) {
+    audio.playSoundId(config.opp_sound_id, 2500, config.opp_volume);
   }
-  if (config.hw_lights_enabled && !isGameLightsMuted()) {
-    leds.setMode(LED_OPPONENT_GOAL, 3000);
+  if (config.hw_lights_enabled && config.opp_lights_enabled && !isGameLightsMuted()) {
+    LedMode m = LedEngine::eventEffectToMode(LED_OPPONENT_GOAL, config.opp_effect);
+    leds.setMode(m, 3500, 0, SPD_OPPONENT, 1);
   }
-  if (config.hw_display_enabled && !isGameDisplayMuted()) {
-    display.showEvent(DISP_EVENT_OPP, 3000);
+  if (config.hw_display_enabled && config.opp_display_enabled && !isGameDisplayMuted()) {
+    display.showEvent(DISP_EVENT_OPP, 3500);
   }
 }
 
 void triggerPowerPlay() {
-  eventLog.log("[EVENT] Power play alert (mute=0x%02X)", gameMuteMask);
-  if (config.hw_speaker_enabled && config.alert_power_play_sound && !isGameAudioMuted()) {
-    audio.play(TRACK_GAME_START, 3500);
+  eventLog.log("[EVENT] Power play alert (fx=%u, snd=%u, mute=0x%02X)",
+               config.pp_effect, config.pp_sound_id, gameMuteMask);
+  if (config.hw_speaker_enabled && config.pp_sound_id > 0 && !isGameAudioMuted()) {
+    audio.playSoundId(config.pp_sound_id, 3500, config.pp_volume);
   }
-  if (config.hw_lights_enabled && !isGameLightsMuted()) {
-    leds.setMode(LED_POWER_PLAY, 8000);
+  if (config.hw_lights_enabled && config.pp_lights_enabled && !isGameLightsMuted()) {
+    LedMode m = LedEngine::eventEffectToMode(LED_POWER_PLAY, config.pp_effect);
+    leds.setMode(m, 8000, 0, SPD_POWERPLAY, 2);
   }
-  if (config.hw_display_enabled && !isGameDisplayMuted()) {
+  if (config.hw_display_enabled && config.pp_display_enabled && !isGameDisplayMuted()) {
     display.showEvent(DISP_EVENT_PP, 8000);
   }
 }
 
 void triggerGameWin() {
-  eventLog.log("[EVENT] Game victory celebration (mute=0x%02X)", gameMuteMask);
-  if (config.hw_speaker_enabled && config.alert_game_win_sound && !isGameAudioMuted()) {
-    audio.play(TRACK_WIN_FANFARE);
+  eventLog.log("[EVENT] Game victory celebration (fx=%u, snd=%u, mute=0x%02X)",
+               config.alert_game_win_effect, config.win_sound_id, gameMuteMask);
+  if (config.hw_speaker_enabled && config.win_sound_id > 0 && !isGameAudioMuted()) {
+    audio.playSoundId(config.win_sound_id, 15000, config.win_volume);
   }
-  if (config.hw_lights_enabled && !isGameLightsMuted()) {
-    LedMode mode = LED_VICTORY_RAINBOW;
-    switch (config.alert_game_win_effect) {
-      case 0: mode = LED_VICTORY_RAINBOW; break;
-      case 1: mode = LED_BEACON_GOAL; break;
-      case 2: mode = LED_STROBE_GOAL; break;
-      default: mode = LED_VICTORY_RAINBOW; break;
-    }
-    leds.setMode(mode, 20000);
+  if (config.hw_lights_enabled && config.win_lights_enabled && !isGameLightsMuted()) {
+    LedMode m = LedEngine::eventEffectToMode(LED_VICTORY_RAINBOW, config.alert_game_win_effect);
+    leds.setMode(m, 20000, 0, SPD_VICTORY, (config.alert_game_win_effect == 0) ? -1 : 4);
   }
-  if (config.hw_display_enabled && !isGameDisplayMuted()) {
+  if (config.hw_display_enabled && config.win_display_enabled && !isGameDisplayMuted()) {
     display.showEvent(DISP_EVENT_WIN, 20000);
   }
 }
 
 void triggerPeriodAction() {
-  if (config.hw_speaker_enabled && config.alert_period_buzzer_sound && !isGameAudioMuted()) {
-    audio.play(TRACK_PERIOD_HORN);
+  if (config.hw_speaker_enabled && config.buzzer_sound_id > 0 && !isGameAudioMuted()) {
+    audio.playSoundId(config.buzzer_sound_id, 3000, config.buzzer_volume);
   }
-  if (config.hw_lights_enabled && !isGameLightsMuted()) {
-    leds.setMode(LED_PERIOD_BUZZER, 2500);
+  if (config.hw_lights_enabled && config.buzzer_lights_enabled && !isGameLightsMuted()) {
+    LedMode m = LedEngine::eventEffectToMode(LED_PERIOD_BUZZER, config.buzzer_effect);
+    leds.setMode(m, 2500, 0, SPD_BUZZER, 3);
   }
-  if (config.hw_display_enabled && !isGameDisplayMuted()) {
+  if (config.hw_display_enabled && config.buzzer_display_enabled && !isGameDisplayMuted()) {
     display.showEvent(DISP_EVENT_BUZZER, 2500);
   }
-  eventLog.log("[EVENT] Period buzzer alert (mute=0x%02X)", gameMuteMask);
+  eventLog.log("[EVENT] Period buzzer alert (fx=%u, snd=%u, mute=0x%02X)",
+               config.buzzer_effect, config.buzzer_sound_id, gameMuteMask);
 }
 
 // =====================================================
@@ -1177,7 +1222,7 @@ void setupNetwork() {
     }
 
     if (WiFi.status() == WL_CONNECTED) {
-      configTime(0, 0, "pool.ntp.org", "time.google.com");
+      applyTimezoneConfig();
 
       isApMode = false;
 
@@ -1397,6 +1442,73 @@ void parseAnimSpeedJson(const String &body, SystemConfig &cfg) {
   }
 }
 
+void parseWledDevicesJson(const String &body, SystemConfig &cfg) {
+  int arrPos = jsonFindKey(body, "wledDevices");
+  if (arrPos < 0 || arrPos >= (int)body.length() || body[arrPos] != '[') return;
+  int pos = arrPos + 1;
+  int idx = 0;
+  while (pos < (int)body.length() && idx < MAX_WLED_DEVICES) {
+    int objStart = body.indexOf('{', pos);
+    int arrEnd = body.indexOf(']', pos);
+    if (objStart < 0 || (arrEnd >= 0 && objStart > arrEnd)) break;
+    int depth = 0, objEnd = -1;
+    for (int k = objStart; k < (int)body.length(); k++) {
+      if (body[k] == '{') depth++;
+      else if (body[k] == '}') { depth--; if (depth == 0) { objEnd = k; break; } }
+    }
+    if (objEnd < 0) break;
+    String obj = body.substring(objStart, objEnd + 1);
+    pos = objEnd + 1;
+
+    WledDeviceConfig &d = cfg.wled_devices[idx];
+    bool bv = false;
+    long iv = 0;
+    String sv = "";
+    if (jsonExtractBool(obj, "enabled", bv)) d.enabled = bv;
+    if (jsonExtractString(obj, "name", sv)) safeStrCopy(d.name, sv.c_str(), sizeof(d.name));
+    if (jsonExtractString(obj, "host", sv)) { sv.trim(); safeStrCopy(d.host, sv.c_str(), sizeof(d.host)); }
+    if (jsonExtractInt(obj, "mode", iv)) d.mode = (uint8_t)constrain(iv, 0, 1);
+    if (jsonExtractBool(obj, "eventsOnly", bv)) d.events_only = bv;
+    if (jsonExtractInt(obj, "startLed", iv)) d.start_led = (uint16_t)constrain(iv, 0, 999);
+    if (jsonExtractInt(obj, "ledCount", iv)) d.led_count = (uint16_t)constrain(iv, 1, 300);
+    if (jsonExtractInt(obj, "segmentId", iv)) d.segment_id = (uint8_t)constrain(iv, 0, 15);
+    if (jsonExtractInt(obj, "presetId", iv)) d.preset_id = (uint8_t)constrain(iv, 0, 250);
+    idx++;
+  }
+  for (int k = idx; k < MAX_WLED_DEVICES; k++) {
+    cfg.wled_devices[k].enabled = false;
+    snprintf(cfg.wled_devices[k].name, sizeof(cfg.wled_devices[k].name), "WLED %d", k + 1);
+    cfg.wled_devices[k].host[0] = '\0';
+    cfg.wled_devices[k].mode = 0;
+    cfg.wled_devices[k].events_only = true;
+    cfg.wled_devices[k].start_led = 0;
+    cfg.wled_devices[k].led_count = 60;
+    cfg.wled_devices[k].segment_id = 0;
+    cfg.wled_devices[k].preset_id = 0;
+  }
+}
+
+void parseSoundNamesJson(const String &body, SystemConfig &cfg) {
+  int arrPos = jsonFindKey(body, "soundNames");
+  if (arrPos < 0 || arrPos >= (int)body.length() || body[arrPos] != '[') return;
+  int i = arrPos + 1;
+  int idx = 0;
+  while (i < (int)body.length() && body[i] != ']' && idx < 4) {
+    while (i < (int)body.length() && body[i] != '"' && body[i] != ']') i++;
+    if (i >= (int)body.length() || body[i] == ']') break;
+    i++;
+    String nm = "";
+    while (i < (int)body.length() && body[i] != '"') {
+      if (body[i] == '\\' && i + 1 < (int)body.length()) i++;
+      nm += body[i++];
+    }
+    if (i < (int)body.length() && body[i] == '"') i++;
+    nm.trim();
+    if (nm.length() > 0) safeStrCopy(cfg.sound_names[idx], nm.c_str(), sizeof(cfg.sound_names[idx]));
+    idx++;
+  }
+}
+
 String buildOtaStateJson() {
   OtaCheckState snap;
   portENTER_CRITICAL(&otaCheckMux);
@@ -1595,6 +1707,11 @@ void setupWebServer() {
     json += "\"displayRotation\":" + String(config.display_rotation) + ",";
     json += "\"displayMirror\":" + String(config.display_mirror ? "true" : "false") + ",";
     json += "\"displayBrightness\":" + String(config.display_brightness) + ",";
+    json += "\"displaySleepPolicy\":" + String(config.display_sleep_policy) + ",";
+    json += "\"displayQuietStart\":" + String(config.display_quiet_start) + ",";
+    json += "\"displayQuietEnd\":" + String(config.display_quiet_end) + ",";
+    json += "\"displayManualOff\":" + String(config.display_manual_off ? "true" : "false") + ",";
+    json += "\"tzOffsetMin\":" + String(config.tz_offset_min) + ",";
     json += "\"numLeds\":" + String(config.num_leds) + ",";
     json += "\"ledLayout\":" + String(config.led_layout) + ",";
     json += "\"ringLeds\":" + String(config.ring_leds) + ",";
@@ -1620,21 +1737,71 @@ void setupWebServer() {
     json += "\"goalClassicRed\":" + String(config.goal_classic_red ? "true" : "false") + ",";
     json += "\"beaconProfile\":" + String(config.beacon_profile) + ",";
     json += "\"beaconDual\":" + String(config.beacon_dual ? "true" : "false") + ",";
+    json += "\"goalLightsEnabled\":" + String(config.goal_lights_enabled ? "true" : "false") + ",";
+    json += "\"goalDisplayEnabled\":" + String(config.goal_display_enabled ? "true" : "false") + ",";
+    json += "\"goalSoundId\":" + String(config.goal_sound_id) + ",";
+    json += "\"goalVolume\":" + String(config.goal_volume) + ",";
     json += "\"alertOpponent\":" + String(config.alert_opponent_goal ? "true" : "false") + ",";
-    json += "\"alertOpponentSound\":" + String(config.alert_opponent_sound ? "true" : "false") + ",";
+    json += "\"alertOpponentSound\":" + String(config.opp_sound_id != 0 ? "true" : "false") + ",";
+    json += "\"oppLightsEnabled\":" + String(config.opp_lights_enabled ? "true" : "false") + ",";
+    json += "\"oppDisplayEnabled\":" + String(config.opp_display_enabled ? "true" : "false") + ",";
+    json += "\"oppEffect\":" + String(config.opp_effect) + ",";
+    json += "\"oppColor\":" + String(config.alert_opponent_color) + ",";
+    json += "\"oppSoundId\":" + String(config.opp_sound_id) + ",";
+    json += "\"oppVolume\":" + String(config.opp_volume) + ",";
     json += "\"alertPowerPlay\":" + String(config.alert_power_play ? "true" : "false") + ",";
-    json += "\"alertPowerPlaySound\":" + String(config.alert_power_play_sound ? "true" : "false") + ",";
+    json += "\"alertPowerPlaySound\":" + String(config.pp_sound_id != 0 ? "true" : "false") + ",";
+    json += "\"ppLightsEnabled\":" + String(config.pp_lights_enabled ? "true" : "false") + ",";
+    json += "\"ppDisplayEnabled\":" + String(config.pp_display_enabled ? "true" : "false") + ",";
+    json += "\"ppEffect\":" + String(config.pp_effect) + ",";
+    json += "\"ppColor\":" + String(config.alert_power_play_color) + ",";
+    json += "\"ppSoundId\":" + String(config.pp_sound_id) + ",";
+    json += "\"ppVolume\":" + String(config.pp_volume) + ",";
     json += "\"alertBuzzer\":" + String(config.alert_period_buzzer ? "true" : "false") + ",";
-    json += "\"alertBuzzerSound\":" + String(config.alert_period_buzzer_sound ? "true" : "false") + ",";
+    json += "\"alertBuzzerSound\":" + String(config.buzzer_sound_id != 0 ? "true" : "false") + ",";
+    json += "\"buzzerLightsEnabled\":" + String(config.buzzer_lights_enabled ? "true" : "false") + ",";
+    json += "\"buzzerDisplayEnabled\":" + String(config.buzzer_display_enabled ? "true" : "false") + ",";
+    json += "\"buzzerEffect\":" + String(config.buzzer_effect) + ",";
+    json += "\"buzzerColor\":" + String(config.alert_period_buzzer_color) + ",";
+    json += "\"buzzerSoundId\":" + String(config.buzzer_sound_id) + ",";
+    json += "\"buzzerVolume\":" + String(config.buzzer_volume) + ",";
     json += "\"alertIntermission\":" + String(config.alert_intermission ? "true" : "false") + ",";
+    json += "\"intermStyle\":" + String(config.alert_intermission_style) + ",";
+    json += "\"intermDisplayEnabled\":" + String(config.intermission_display_enabled ? "true" : "false") + ",";
+    json += "\"intermSoundId\":" + String(config.intermission_sound_id) + ",";
+    json += "\"intermVolume\":" + String(config.intermission_volume) + ",";
     json += "\"alertWin\":" + String(config.alert_game_win ? "true" : "false") + ",";
-    json += "\"alertWinSound\":" + String(config.alert_game_win_sound ? "true" : "false") + ",";
+    json += "\"alertWinSound\":" + String(config.win_sound_id != 0 ? "true" : "false") + ",";
+    json += "\"winLightsEnabled\":" + String(config.win_lights_enabled ? "true" : "false") + ",";
+    json += "\"winDisplayEnabled\":" + String(config.win_display_enabled ? "true" : "false") + ",";
+    json += "\"winEffect\":" + String(config.alert_game_win_effect) + ",";
+    json += "\"winSoundId\":" + String(config.win_sound_id) + ",";
+    json += "\"winVolume\":" + String(config.win_volume) + ",";
     json += "\"broadcastDelay\":" + String(config.broadcast_delay_sec) + ",";
     json += "\"feedLagSec\":" + String(config.feed_lag_sec) + ",";
+    json += "\"postGameDelayMin\":" + String(config.post_game_delay_min) + ",";
     json += "\"wledEnabled\":" + String(config.wled_enabled ? "true" : "false") + ",";
-    json += "\"wledEventsOnly\":" + String(config.wled_events_only ? "true" : "false") + ",";
-    json += "\"wledHost\":\"" + jsonEscape(String(config.wled_host)) + "\",";
-    json += "\"wledLeds\":" + String(config.wled_leds) + ",";
+    json += "\"wledDevices\":[";
+    for (int i = 0; i < MAX_WLED_DEVICES; i++) {
+      if (i > 0) json += ",";
+      const WledDeviceConfig &d = config.wled_devices[i];
+      json += "{\"enabled\":" + String(d.enabled ? "true" : "false") + ",";
+      json += "\"name\":\"" + jsonEscape(String(d.name)) + "\",";
+      json += "\"host\":\"" + jsonEscape(String(d.host)) + "\",";
+      json += "\"mode\":" + String(d.mode) + ",";
+      json += "\"eventsOnly\":" + String(d.events_only ? "true" : "false") + ",";
+      json += "\"startLed\":" + String(d.start_led) + ",";
+      json += "\"ledCount\":" + String(d.led_count) + ",";
+      json += "\"segmentId\":" + String(d.segment_id) + ",";
+      json += "\"presetId\":" + String(d.preset_id) + "}";
+    }
+    json += "],";
+    json += "\"soundNames\":[";
+    for (int i = 0; i < 4; i++) {
+      if (i > 0) json += ",";
+      json += "\"" + jsonEscape(String(config.sound_names[i])) + "\"";
+    }
+    json += "],";
     json += "\"ntfyEnabled\":" + String(config.ntfy_enabled ? "true" : "false") + ",";
     json += "\"ntfyTopic\":\"" + jsonEscape(String(config.ntfy_topic)) + "\",";
     json += "\"askBeforeGame\":" + String(config.ask_before_game ? "true" : "false") + ",";
@@ -1686,6 +1853,17 @@ void setupWebServer() {
     if (jsonExtractInt(body, "displayRotation", iVal)) config.display_rotation = (uint8_t)constrain(iVal, 0, 3);
     if (jsonExtractBool(body, "displayMirror", bVal)) config.display_mirror = bVal;
     if (jsonExtractInt(body, "displayBrightness", iVal)) config.display_brightness = (uint8_t)constrain(iVal, 20, 255);
+    if (jsonExtractInt(body, "displaySleepPolicy", iVal)) config.display_sleep_policy = (uint8_t)constrain(iVal, 0, 3);
+    if (jsonExtractInt(body, "displayQuietStart", iVal)) config.display_quiet_start = (uint8_t)constrain(iVal, 0, 23);
+    if (jsonExtractInt(body, "displayQuietEnd", iVal)) config.display_quiet_end = (uint8_t)constrain(iVal, 0, 23);
+    if (jsonExtractBool(body, "displayManualOff", bVal)) config.display_manual_off = bVal;
+    if (jsonExtractInt(body, "tzOffsetMin", iVal)) {
+      int16_t tz = (int16_t)constrain(iVal, -720, 840);
+      if (tz != config.tz_offset_min) {
+        config.tz_offset_min = tz;
+        if (!isApMode && WiFi.status() == WL_CONNECTED) applyTimezoneConfig();
+      }
+    }
 
     if (jsonExtractInt(body, "ledLayout", iVal)) config.led_layout = (uint8_t)constrain(iVal, 0, 4);
     if (jsonExtractInt(body, "ringLeds", iVal)) config.ring_leds = (uint16_t)constrain(iVal, 4, 120);
@@ -1700,7 +1878,7 @@ void setupWebServer() {
     if (jsonExtractBool(body, "stripSerpentine", bVal)) config.led_strip_serpentine = bVal;
     if (jsonExtractBool(body, "verticalFlip", bVal)) config.led_vertical_flip = bVal;
     parseStripMappingJson(body, config);
-    if (jsonExtractInt(body, "idleEffect", iVal)) config.idle_effect = (uint8_t)constrain(iVal, 0, 8);
+    if (jsonExtractInt(body, "idleEffect", iVal)) config.idle_effect = (uint8_t)constrain(iVal, 0, 11);
 
     if (jsonExtractInt(body, "brightness", iVal)) config.brightness = (uint8_t)constrain(iVal, 5, 255);
     if (jsonExtractInt(body, "volume", iVal)) {
@@ -1708,20 +1886,59 @@ void setupWebServer() {
       audio.setVolumeIndex(config.volume_index);
     }
     if (jsonExtractInt(body, "hornDuration", iVal)) config.celebration_sec = (uint8_t)constrain(iVal, 5, 30);
-    if (jsonExtractInt(body, "effectStyle", iVal)) config.effect_style = (uint8_t)constrain(iVal, 0, 4);
+    if (jsonExtractInt(body, "effectStyle", iVal)) config.effect_style = (uint8_t)constrain(iVal, 0, 7);
     if (jsonExtractBool(body, "goalClassicRed", bVal)) config.goal_classic_red = bVal;
     if (jsonExtractInt(body, "beaconProfile", iVal)) config.beacon_profile = (uint8_t)constrain(iVal, 0, 2);
     if (jsonExtractBool(body, "beaconDual", bVal)) config.beacon_dual = bVal;
+    if (jsonExtractBool(body, "goalLightsEnabled", bVal)) config.goal_lights_enabled = bVal;
+    if (jsonExtractBool(body, "goalDisplayEnabled", bVal)) config.goal_display_enabled = bVal;
+    if (jsonExtractInt(body, "goalSoundId", iVal)) config.goal_sound_id = (uint8_t)constrain(iVal, 0, 13);
+    if (jsonExtractInt(body, "goalVolume", iVal)) config.goal_volume = (uint8_t)constrain(iVal, 0, 5);
 
     if (jsonExtractBool(body, "alertOpponent", bVal)) config.alert_opponent_goal = bVal;
-    if (jsonExtractBool(body, "alertOpponentSound", bVal)) config.alert_opponent_sound = bVal;
+    if (jsonExtractBool(body, "oppLightsEnabled", bVal)) config.opp_lights_enabled = bVal;
+    if (jsonExtractBool(body, "oppDisplayEnabled", bVal)) config.opp_display_enabled = bVal;
+    if (jsonExtractInt(body, "oppEffect", iVal)) config.opp_effect = (uint8_t)constrain(iVal, 0, 8);
+    if (jsonExtractInt(body, "oppColor", iVal)) config.alert_opponent_color = (uint8_t)constrain(iVal, 0, 1);
+    if (jsonExtractInt(body, "oppSoundId", iVal)) config.opp_sound_id = (uint8_t)constrain(iVal, 0, 13);
+    else if (jsonExtractBool(body, "alertOpponentSound", bVal)) config.opp_sound_id = bVal ? 7 : 0;
+    if (jsonExtractInt(body, "oppVolume", iVal)) config.opp_volume = (uint8_t)constrain(iVal, 0, 5);
+    config.alert_opponent_sound = (config.opp_sound_id != 0);
+
     if (jsonExtractBool(body, "alertPowerPlay", bVal)) config.alert_power_play = bVal;
-    if (jsonExtractBool(body, "alertPowerPlaySound", bVal)) config.alert_power_play_sound = bVal;
+    if (jsonExtractBool(body, "ppLightsEnabled", bVal)) config.pp_lights_enabled = bVal;
+    if (jsonExtractBool(body, "ppDisplayEnabled", bVal)) config.pp_display_enabled = bVal;
+    if (jsonExtractInt(body, "ppEffect", iVal)) config.pp_effect = (uint8_t)constrain(iVal, 0, 8);
+    if (jsonExtractInt(body, "ppColor", iVal)) config.alert_power_play_color = (uint8_t)constrain(iVal, 0, 1);
+    if (jsonExtractInt(body, "ppSoundId", iVal)) config.pp_sound_id = (uint8_t)constrain(iVal, 0, 13);
+    else if (jsonExtractBool(body, "alertPowerPlaySound", bVal)) config.pp_sound_id = bVal ? 4 : 0;
+    if (jsonExtractInt(body, "ppVolume", iVal)) config.pp_volume = (uint8_t)constrain(iVal, 0, 5);
+    config.alert_power_play_sound = (config.pp_sound_id != 0);
+
     if (jsonExtractBool(body, "alertBuzzer", bVal)) config.alert_period_buzzer = bVal;
-    if (jsonExtractBool(body, "alertBuzzerSound", bVal)) config.alert_period_buzzer_sound = bVal;
+    if (jsonExtractBool(body, "buzzerLightsEnabled", bVal)) config.buzzer_lights_enabled = bVal;
+    if (jsonExtractBool(body, "buzzerDisplayEnabled", bVal)) config.buzzer_display_enabled = bVal;
+    if (jsonExtractInt(body, "buzzerEffect", iVal)) config.buzzer_effect = (uint8_t)constrain(iVal, 0, 8);
+    if (jsonExtractInt(body, "buzzerColor", iVal)) config.alert_period_buzzer_color = (uint8_t)constrain(iVal, 0, 1);
+    if (jsonExtractInt(body, "buzzerSoundId", iVal)) config.buzzer_sound_id = (uint8_t)constrain(iVal, 0, 13);
+    else if (jsonExtractBool(body, "alertBuzzerSound", bVal)) config.buzzer_sound_id = bVal ? 5 : 0;
+    if (jsonExtractInt(body, "buzzerVolume", iVal)) config.buzzer_volume = (uint8_t)constrain(iVal, 0, 5);
+    config.alert_period_buzzer_sound = (config.buzzer_sound_id != 0);
+
     if (jsonExtractBool(body, "alertIntermission", bVal)) config.alert_intermission = bVal;
+    if (jsonExtractInt(body, "intermStyle", iVal)) config.alert_intermission_style = (uint8_t)constrain(iVal, 0, 2);
+    if (jsonExtractBool(body, "intermDisplayEnabled", bVal)) config.intermission_display_enabled = bVal;
+    if (jsonExtractInt(body, "intermSoundId", iVal)) config.intermission_sound_id = (uint8_t)constrain(iVal, 0, 13);
+    if (jsonExtractInt(body, "intermVolume", iVal)) config.intermission_volume = (uint8_t)constrain(iVal, 0, 5);
+
     if (jsonExtractBool(body, "alertWin", bVal)) config.alert_game_win = bVal;
-    if (jsonExtractBool(body, "alertWinSound", bVal)) config.alert_game_win_sound = bVal;
+    if (jsonExtractBool(body, "winLightsEnabled", bVal)) config.win_lights_enabled = bVal;
+    if (jsonExtractBool(body, "winDisplayEnabled", bVal)) config.win_display_enabled = bVal;
+    if (jsonExtractInt(body, "winEffect", iVal)) config.alert_game_win_effect = (uint8_t)constrain(iVal, 0, 8);
+    if (jsonExtractInt(body, "winSoundId", iVal)) config.win_sound_id = (uint8_t)constrain(iVal, 0, 13);
+    else if (jsonExtractBool(body, "alertWinSound", bVal)) config.win_sound_id = bVal ? 6 : 0;
+    if (jsonExtractInt(body, "winVolume", iVal)) config.win_volume = (uint8_t)constrain(iVal, 0, 5);
+    config.alert_game_win_sound = (config.win_sound_id != 0);
 
     if (jsonExtractInt(body, "broadcastDelay", iVal)) {
       config.broadcast_delay_sec = (uint16_t)constrain(iVal, 0, 180);
@@ -1729,13 +1946,13 @@ void setupWebServer() {
       lastDelayCalibratedMillis = millis();
     }
     if (jsonExtractInt(body, "feedLagSec", iVal)) config.feed_lag_sec = (uint8_t)constrain(iVal, 0, 25);
-    if (jsonExtractBool(body, "wledEnabled", bVal)) config.wled_enabled = bVal;
-    if (jsonExtractBool(body, "wledEventsOnly", bVal)) config.wled_events_only = bVal;
-    if (jsonExtractString(body, "wledHost", sVal)) {
-      sVal.trim();
-      safeStrCopy(config.wled_host, sVal.c_str(), sizeof(config.wled_host));
+    if (jsonExtractInt(body, "postGameDelayMin", iVal)) {
+      config.post_game_delay_min = (uint8_t)constrain(iVal, 0, 60);
+      nhl.setPostGameDelayMin(config.post_game_delay_min);
     }
-    if (jsonExtractInt(body, "wledLeds", iVal)) config.wled_leds = (uint16_t)constrain(iVal, 1, 300);
+    if (jsonExtractBool(body, "wledEnabled", bVal)) config.wled_enabled = bVal;
+    parseWledDevicesJson(body, config);
+    parseSoundNamesJson(body, config);
     if (jsonExtractBool(body, "ntfyEnabled", bVal)) config.ntfy_enabled = bVal;
     if (jsonExtractString(body, "ntfyTopic", sVal)) {
       sVal.trim();
@@ -1795,6 +2012,7 @@ void setupWebServer() {
     }
     leds.configure(config);
     display.configure(config);
+    display.setPolicySleep(evaluateDisplayPolicySleep(gs));
     saveConfiguration();
     eventLog.log("[CONFIG] Saved (layout=%u, delay=%us, ch=%s)",
                  config.led_layout, config.broadcast_delay_sec,
@@ -2132,6 +2350,8 @@ void setupWebServer() {
     json += "\"ledLayout\":" + String(config.led_layout) + ",";
     json += "\"numLeds\":" + String(config.num_leds) + ",";
     json += "\"ledMode\":\"" + String(leds.getModeName()) + "\",";
+    json += "\"displayManualOff\":" + String(config.display_manual_off ? "true" : "false") + ",";
+    json += "\"displaySleeping\":" + String(display.isSleeping() ? "true" : "false") + ",";
     json += "\"audioPlaying\":" + String(audio.isAudioPlaying() ? "true" : "false") + ",";
     json += "\"audioTrack\":" + String(audio.getCurrentTrack());
     json += "},";
@@ -2158,8 +2378,10 @@ void setupWebServer() {
     bool light = true;
     bool useDisp = true;
     String eventType = "goal";
-    uint8_t effect = config.effect_style;
+    long effectOverride = -1;
     uint8_t testSpeed = 0;
+    long soundOverride = -1;
+    uint8_t volOverride = 0;
     int8_t testBcnProf = -1;
     int8_t testBcnDual = -1;
     int8_t testGoalRed = -1;
@@ -2173,8 +2395,10 @@ void setupWebServer() {
       if (jsonExtractBool(body, "light", bVal)) light = bVal;
       if (jsonExtractBool(body, "display", bVal)) useDisp = bVal;
       if (jsonExtractString(body, "event", sVal)) eventType = sVal;
-      if (jsonExtractInt(body, "effect", iVal)) effect = (uint8_t)constrain(iVal, 0, 4);
+      if (jsonExtractInt(body, "effect", iVal)) effectOverride = constrain(iVal, 0, 8);
       if (jsonExtractInt(body, "speed", iVal)) testSpeed = (uint8_t)constrain(iVal, 25, 250);
+      if (jsonExtractInt(body, "soundId", iVal)) soundOverride = constrain(iVal, 0, 13);
+      if (jsonExtractInt(body, "volume", iVal)) volOverride = (uint8_t)constrain(iVal, 0, 5);
       if (jsonExtractInt(body, "beaconProfile", iVal)) testBcnProf = (int8_t)constrain(iVal, 0, 2);
       if (jsonExtractBool(body, "beaconDual", bVal)) testBcnDual = bVal ? 1 : 0;
       if (jsonExtractBool(body, "goalClassicRed", bVal)) testGoalRed = bVal ? 1 : 0;
@@ -2189,53 +2413,93 @@ void setupWebServer() {
       return;
     }
 
-    eventLog.log("[TEST] Event '%s' (fx=%u, spd=%u)", eventType.c_str(), effect, testSpeed);
+    eventLog.log("[TEST] Event '%s' (fx=%ld, spd=%u, snd=%ld)", eventType.c_str(), effectOverride, testSpeed, soundOverride);
 
     if (eventType == "opponent") {
-      if (light && config.hw_lights_enabled) leds.setMode(LED_OPPONENT_GOAL, 4000, testSpeed);
-      if (horn && config.hw_speaker_enabled) audio.play(TRACK_OPPONENT_BUZZ);
-      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_OPP, 4000);
+      uint8_t eff = (effectOverride >= 0) ? (uint8_t)constrain(effectOverride, 0, 8) : config.opp_effect;
+      uint8_t snd = (soundOverride >= 0) ? (uint8_t)soundOverride : config.opp_sound_id;
+      uint8_t vol = (volOverride > 0) ? volOverride : config.opp_volume;
+      if (light && config.hw_lights_enabled) leds.setMode(LedEngine::eventEffectToMode(LED_OPPONENT_GOAL, eff), 4000, testSpeed, SPD_OPPONENT, 1);
+      if (horn && snd > 0 && config.hw_speaker_enabled) audio.playSoundId(snd, 2500, vol);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_OPP, 4000, true);
     } else if (eventType == "powerplay") {
-      if (light && config.hw_lights_enabled) leds.setMode(LED_POWER_PLAY, 8000, testSpeed);
-      if (horn && config.hw_speaker_enabled) audio.play(TRACK_GAME_START, 3500);
-      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_PP, 8000);
+      uint8_t eff = (effectOverride >= 0) ? (uint8_t)constrain(effectOverride, 0, 8) : config.pp_effect;
+      uint8_t snd = (soundOverride >= 0) ? (uint8_t)soundOverride : config.pp_sound_id;
+      uint8_t vol = (volOverride > 0) ? volOverride : config.pp_volume;
+      if (light && config.hw_lights_enabled) leds.setMode(LedEngine::eventEffectToMode(LED_POWER_PLAY, eff), 8000, testSpeed, SPD_POWERPLAY, 2);
+      if (horn && snd > 0 && config.hw_speaker_enabled) audio.playSoundId(snd, 3500, vol);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_PP, 8000, true);
     } else if (eventType == "buzzer") {
-      if (light && config.hw_lights_enabled) leds.setMode(LED_PERIOD_BUZZER, 3000, testSpeed);
-      if (horn && config.hw_speaker_enabled) audio.play(TRACK_PERIOD_HORN);
-      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_BUZZER, 3000);
+      uint8_t eff = (effectOverride >= 0) ? (uint8_t)constrain(effectOverride, 0, 8) : config.buzzer_effect;
+      uint8_t snd = (soundOverride >= 0) ? (uint8_t)soundOverride : config.buzzer_sound_id;
+      uint8_t vol = (volOverride > 0) ? volOverride : config.buzzer_volume;
+      if (light && config.hw_lights_enabled) leds.setMode(LedEngine::eventEffectToMode(LED_PERIOD_BUZZER, eff), 3000, testSpeed, SPD_BUZZER, 3);
+      if (horn && snd > 0 && config.hw_speaker_enabled) audio.playSoundId(snd, 3000, vol);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_BUZZER, 3000, true);
     } else if (eventType == "win") {
-      if (light && config.hw_lights_enabled) leds.setMode(LED_VICTORY_RAINBOW, 20000, testSpeed);
-      if (horn && config.hw_speaker_enabled) audio.play(TRACK_WIN_FANFARE);
-      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_WIN, 20000);
+      uint8_t eff = (effectOverride >= 0) ? (uint8_t)constrain(effectOverride, 0, 8) : config.alert_game_win_effect;
+      uint8_t snd = (soundOverride >= 0) ? (uint8_t)soundOverride : config.win_sound_id;
+      uint8_t vol = (volOverride > 0) ? volOverride : config.win_volume;
+      if (light && config.hw_lights_enabled) leds.setMode(LedEngine::eventEffectToMode(LED_VICTORY_RAINBOW, eff), 20000, testSpeed, SPD_VICTORY, (eff == 0) ? -1 : 4);
+      if (horn && snd > 0 && config.hw_speaker_enabled) audio.playSoundId(snd, 15000, vol);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_EVENT_WIN, 20000, true);
     } else if (eventType == "intermission") {
-      if (light && config.hw_lights_enabled) leds.setMode(LED_INTERMISSION, 10000, testSpeed);
-      if (horn && config.hw_speaker_enabled) audio.play(TRACK_PERIOD_HORN);
-      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_IDLE, 10000);
+      uint8_t snd = (soundOverride >= 0) ? (uint8_t)soundOverride : config.intermission_sound_id;
+      uint8_t vol = (volOverride > 0) ? volOverride : config.intermission_volume;
+      if (light && config.hw_lights_enabled) leds.setMode(LED_INTERMISSION, 10000, testSpeed, SPD_INTERMISSION, -1);
+      if (horn && snd > 0 && config.hw_speaker_enabled) audio.playSoundId(snd, 3000, vol);
+      if (useDisp && config.hw_display_enabled) display.showEvent(DISP_IDLE, 10000, true);
     } else {
       uint32_t durMs = (uint32_t)config.celebration_sec * 1000UL;
-      if (horn && config.hw_speaker_enabled) {
-        audio.play(TRACK_GOAL_HORN, durMs);
+      uint8_t eff = (effectOverride >= 0) ? (uint8_t)constrain(effectOverride, 0, 7) : config.effect_style;
+      uint8_t snd = (soundOverride >= 0) ? (uint8_t)soundOverride : config.goal_sound_id;
+      uint8_t vol = (volOverride > 0) ? volOverride : config.goal_volume;
+      if (horn && snd > 0 && config.hw_speaker_enabled) {
+        audio.playSoundId(snd, durMs, vol);
       }
       if (light && config.hw_lights_enabled) {
-        LedMode mode = LED_BEACON_GOAL;
-        switch (effect) {
-          case 0: mode = LED_BEACON_GOAL; break;
-          case 1: mode = LED_STROBE_GOAL; break;
-          case 2: mode = LED_BREATHE_CELEBRATE; break;
-          case 3: mode = LED_SIREN_DUAL; break;
-          case 4: mode = LED_HEARTBEAT; break;
-          default: mode = LED_BEACON_GOAL; break;
-        }
-        leds.setMode(mode, durMs, testSpeed);
+        LedMode mode = LedEngine::goalStyleToMode(eff);
+        leds.setMode(mode, durMs, testSpeed, -1, 0);
         leds.setGoalRedTestOverride(testGoalRed);
         if (mode == LED_BEACON_GOAL) {
           leds.setBeaconTestOverride(testBcnProf, testBcnDual);
         }
       }
       if (useDisp && config.hw_display_enabled) {
-        display.showEvent(DISP_EVENT_GOAL, durMs);
+        display.showEvent(DISP_EVENT_GOAL, durMs, true);
       }
     }
+    server.send(200, "application/json", "{\"success\":true}");
+  });
+
+  // REST API: Direct Software Display On/Off Toggle & WLED Device Test
+  server.on("/api/display-power", HTTP_POST, []() {
+    bool off = !config.display_manual_off;
+    if (server.hasArg("plain")) {
+      jsonExtractBool(server.arg("plain"), "off", off);
+    } else if (server.hasArg("off")) {
+      off = (server.arg("off") == "1" || server.arg("off") == "true");
+    }
+    config.display_manual_off = off;
+    prefs.begin("goallight", false);
+    prefs.putBool("disp_off", config.display_manual_off);
+    prefs.end();
+    GameStatus dGs;
+    nhl.getStatusCopy(dGs);
+    display.setPolicySleep(evaluateDisplayPolicySleep(dGs));
+    eventLog.log("[DISP] Software power -> %s", config.display_manual_off ? "OFF (SLPIN)" : "ON");
+    server.send(200, "application/json",
+                "{\"success\":true,\"displayOff\":" + String(config.display_manual_off ? "true" : "false") +
+                ",\"sleeping\":" + String(display.isSleeping() ? "true" : "false") + "}");
+  });
+
+  server.on("/api/wled-test", HTTP_POST, []() {
+    long idx = 0;
+    if (server.hasArg("idx")) idx = server.arg("idx").toInt();
+    else if (server.hasArg("plain")) jsonExtractInt(server.arg("plain"), "idx", idx);
+    idx = constrain(idx, 0L, (long)(MAX_WLED_DEVICES - 1));
+    leds.testWledDevice((uint8_t)idx);
+    eventLog.log("[WLED] Test sent to controller #%ld (%s)", idx + 1, config.wled_devices[idx].host);
     server.send(200, "application/json", "{\"success\":true}");
   });
 
@@ -2313,6 +2577,8 @@ void setupWebServer() {
     json += "\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0) + ",";
     json += "\"ip\":\"" + String(isApMode ? "192.168.4.1" : WiFi.localIP().toString()) + "\",";
     json += "\"ledMode\":\"" + String(leds.getModeName()) + "\",";
+    json += "\"displayManualOff\":" + String(config.display_manual_off ? "true" : "false") + ",";
+    json += "\"displaySleeping\":" + String(display.isSleeping() ? "true" : "false") + ",";
     json += "\"audioPlaying\":" + String(audio.isAudioPlaying() ? "true" : "false") + ",";
     json += "\"version\":\"" + String(FIRMWARE_VERSION) + "\"";
     json += "},";
@@ -2417,7 +2683,162 @@ void setupWebServer() {
     server.send(200, "application/json", json);
   });
 
-  // REST API: Custom Goal Horn Info / Upload / Delete (LittleFS IMA ADPCM)
+  // REST API: Sounds Library, Multi-Slot LittleFS Upload & Preview
+  server.on("/api/sounds", HTTP_GET, []() {
+    String j = "{";
+    j += "\"fsReady\":" + String(audio.isFsReady() ? "true" : "false") + ",";
+    j += "\"fsUsed\":" + String((unsigned long)audio.getFsUsedBytes()) + ",";
+    j += "\"fsTotal\":" + String((unsigned long)audio.getFsTotalBytes()) + ",";
+    j += "\"slots\":[";
+    for (uint8_t s = 0; s < AudioEngine::MAX_CUSTOM_SLOTS; s++) {
+      if (s > 0) j += ",";
+      j += "{\"slot\":" + String(s) + ",\"soundId\":" + String(10 + s) + ",";
+      j += "\"name\":\"" + jsonEscape(String(config.sound_names[s])) + "\",";
+      j += "\"ready\":" + String(audio.hasSlot(s) ? "true" : "false") + ",";
+      j += "\"sizeBytes\":" + String(audio.getSlotSize(s)) + ",";
+      j += "\"durationMs\":" + String(audio.getSlotMs(s)) + ",";
+      j += "\"sampleRate\":" + String(audio.getSlotRate(s)) + "}";
+    }
+    j += "]}";
+    server.send(200, "application/json", j);
+  });
+
+  auto handleSoundUploadComplete = []() {
+    audio.pauseFiles(false);
+    if (hornUploadErr || !audio.hasSlot(hornUploadSlot)) {
+      server.send(400, "application/json", "{\"success\":false,\"error\":\"Invalid or oversized ADPCM sound clip (or LittleFS full).\"}");
+      return;
+    }
+    if (server.hasArg("name")) {
+      String nm = server.arg("name");
+      nm.trim();
+      if (nm.length() > 0) {
+        safeStrCopy(config.sound_names[hornUploadSlot], nm.c_str(), sizeof(config.sound_names[hornUploadSlot]));
+        prefs.begin("goallight", false);
+        char nk[12]; snprintf(nk, sizeof(nk), "snd_n%u", (unsigned)hornUploadSlot);
+        prefs.putString(nk, config.sound_names[hornUploadSlot]);
+        prefs.end();
+      }
+    }
+    eventLog.log("[AUDIO] Sound slot %u saved (%u B, %.1fs)",
+                 (unsigned)hornUploadSlot + 1,
+                 (unsigned int)audio.getSlotSize(hornUploadSlot),
+                 audio.getSlotMs(hornUploadSlot) / 1000.0f);
+    server.send(200, "application/json",
+                "{\"success\":true,\"slot\":" + String(hornUploadSlot) +
+                ",\"soundId\":" + String(10 + hornUploadSlot) +
+                ",\"sizeBytes\":" + String(audio.getSlotSize(hornUploadSlot)) +
+                ",\"durationMs\":" + String(audio.getSlotMs(hornUploadSlot)) + "}");
+  };
+
+  auto handleSoundUploadChunk = []() {
+    HTTPUpload& upload = server.upload();
+    if (upload.status == UPLOAD_FILE_START) {
+      hornUploadSlot = server.hasArg("slot") ? (uint8_t)constrain(server.arg("slot").toInt(), 0, 3) : 0;
+      hornUploadBytes = 0;
+      hornUploadErr = false;
+      audio.pauseFiles(true);
+      if (!audio.isFsReady()) {
+        hornUploadErr = true;
+        return;
+      }
+      char tmpPath[20];
+      snprintf(tmpPath, sizeof(tmpPath), "/snd_%u.tmp", (unsigned)hornUploadSlot);
+      LittleFS.remove(tmpPath);
+      hornUploadFile = LittleFS.open(tmpPath, "w");
+      if (!hornUploadFile) hornUploadErr = true;
+    } else if (upload.status == UPLOAD_FILE_WRITE) {
+      if (!hornUploadErr && hornUploadFile) {
+        if (hornUploadBytes + upload.currentSize > AudioEngine::CUSTOM_HORN_MAX_BYTES) {
+          hornUploadErr = true;
+          hornUploadFile.close();
+          char tmpPath[20];
+          snprintf(tmpPath, sizeof(tmpPath), "/snd_%u.tmp", (unsigned)hornUploadSlot);
+          LittleFS.remove(tmpPath);
+        } else {
+          size_t w = hornUploadFile.write(upload.buf, upload.currentSize);
+          hornUploadBytes += (uint32_t)w;
+          if (w != upload.currentSize) hornUploadErr = true;
+        }
+      }
+    } else if (upload.status == UPLOAD_FILE_END) {
+      if (hornUploadFile) hornUploadFile.close();
+      char tmpPath[20], dstPath[20];
+      snprintf(tmpPath, sizeof(tmpPath), "/snd_%u.tmp", (unsigned)hornUploadSlot);
+      snprintf(dstPath, sizeof(dstPath), "/snd_%u.glh", (unsigned)hornUploadSlot);
+      if (!hornUploadErr) {
+        File chk = LittleFS.open(tmpPath, "r");
+        uint8_t hdr[12];
+        bool okHdr = false;
+        if (chk && chk.read(hdr, 12) == 12 && memcmp(hdr, "GLH1", 4) == 0) {
+          uint16_t sr = (uint16_t)(hdr[4] | (hdr[5] << 8));
+          uint32_t sc = (uint32_t)(hdr[8] | (hdr[9] << 8) | (hdr[10] << 16) | (hdr[11] << 24));
+          okHdr = (sr >= 8000 && sr <= 22050 && sc > 0 && chk.size() > 12);
+        }
+        if (chk) chk.close();
+        if (okHdr) {
+          LittleFS.remove(dstPath);
+          if (LittleFS.rename(tmpPath, dstPath)) {
+            audio.refreshCustomSlot(hornUploadSlot);
+          } else {
+            LittleFS.remove(tmpPath);
+            hornUploadErr = true;
+          }
+        } else {
+          LittleFS.remove(tmpPath);
+          hornUploadErr = true;
+        }
+      } else {
+        LittleFS.remove(tmpPath);
+      }
+      audio.pauseFiles(false);
+    } else if (upload.status == UPLOAD_FILE_ABORTED) {
+      if (hornUploadFile) hornUploadFile.close();
+      char tmpPath[20];
+      snprintf(tmpPath, sizeof(tmpPath), "/snd_%u.tmp", (unsigned)hornUploadSlot);
+      LittleFS.remove(tmpPath);
+      hornUploadErr = true;
+      audio.pauseFiles(false);
+    }
+  };
+
+  server.on("/api/sound-upload", HTTP_POST, handleSoundUploadComplete, handleSoundUploadChunk);
+  server.on("/api/horn-upload", HTTP_POST, handleSoundUploadComplete, handleSoundUploadChunk);
+
+  server.on("/api/sound-delete", HTTP_POST, []() {
+    long slot = 0;
+    if (server.hasArg("slot")) slot = server.arg("slot").toInt();
+    else if (server.hasArg("plain")) jsonExtractInt(server.arg("plain"), "slot", slot);
+    slot = constrain(slot, 0L, 3L);
+    audio.deleteSlot((uint8_t)slot);
+    eventLog.log("[AUDIO] Deleted custom sound slot %ld", slot + 1);
+    server.send(200, "application/json", "{\"success\":true}");
+  });
+
+  server.on("/api/sound-preview", HTTP_POST, []() {
+    long soundId = 1, vol = 0, durMs = 3500;
+    bool stopFlag = false;
+    if (server.hasArg("plain")) {
+      const String &body = server.arg("plain");
+      jsonExtractBool(body, "stop", stopFlag);
+      if (jsonExtractInt(body, "soundId", soundId)) soundId = constrain(soundId, 0L, 13L);
+      if (jsonExtractInt(body, "volume", vol)) vol = constrain(vol, 0L, 5L);
+      if (jsonExtractInt(body, "durationMs", durMs)) durMs = constrain(durMs, 500L, 15000L);
+    }
+    if (stopFlag || soundId == 0) {
+      audio.stop();
+      server.send(200, "application/json", "{\"success\":true,\"stopped\":true}");
+      return;
+    }
+    if (!config.hw_speaker_enabled || audio.getVolumeIndex() == 0) {
+      server.send(200, "application/json", "{\"success\":false,\"message\":\"Speaker disabled or muted\"}");
+      return;
+    }
+    audio.playSoundId((uint8_t)soundId, (uint32_t)durMs, (uint8_t)vol);
+    server.send(200, "application/json", "{\"success\":true}");
+  });
+
+  // Legacy custom horn info / delete aliases (slot 0)
   server.on("/api/horn-info", HTTP_GET, []() {
     String j = "{";
     j += "\"fsReady\":" + String(audio.isFsReady() ? "true" : "false") + ",";
@@ -2430,95 +2851,33 @@ void setupWebServer() {
     server.send(200, "application/json", j);
   });
 
-  server.on("/api/horn-upload", HTTP_POST, []() {
-    audio.pauseFiles(false);
-    if (hornUploadErr || !audio.hasCustomHorn()) {
-      server.send(400, "application/json", "{\"success\":false,\"error\":\"Invalid or oversized custom horn file (max 100 KB GLH1 ADPCM).\"}");
-      return;
-    }
-    eventLog.log("[HORN] Custom horn uploaded (%u B, %.1fs)",
-                 (unsigned int)audio.getCustomHornSize(), audio.getCustomHornMs() / 1000.0f);
-    server.send(200, "application/json",
-                "{\"success\":true,\"sizeBytes\":" + String(audio.getCustomHornSize()) +
-                ",\"durationMs\":" + String(audio.getCustomHornMs()) + "}");
-  }, []() {
-    HTTPUpload& upload = server.upload();
-    if (upload.status == UPLOAD_FILE_START) {
-      hornUploadBytes = 0;
-      hornUploadErr = false;
-      audio.pauseFiles(true);
-      if (!audio.isFsReady()) {
-        hornUploadErr = true;
-        return;
-      }
-      LittleFS.remove("/horn.tmp");
-      hornUploadFile = LittleFS.open("/horn.tmp", "w");
-      if (!hornUploadFile) hornUploadErr = true;
-    } else if (upload.status == UPLOAD_FILE_WRITE) {
-      if (!hornUploadErr && hornUploadFile) {
-        if (hornUploadBytes + upload.currentSize > 104000UL) {
-          hornUploadErr = true;
-          hornUploadFile.close();
-          LittleFS.remove("/horn.tmp");
-        } else {
-          size_t w = hornUploadFile.write(upload.buf, upload.currentSize);
-          hornUploadBytes += (uint32_t)w;
-          if (w != upload.currentSize) hornUploadErr = true;
-        }
-      }
-    } else if (upload.status == UPLOAD_FILE_END) {
-      if (hornUploadFile) hornUploadFile.close();
-      if (!hornUploadErr) {
-        File chk = LittleFS.open("/horn.tmp", "r");
-        uint8_t hdr[12];
-        bool okHdr = false;
-        if (chk && chk.read(hdr, 12) == 12 && memcmp(hdr, "GLH1", 4) == 0) {
-          uint16_t sr = (uint16_t)(hdr[4] | (hdr[5] << 8));
-          uint32_t sc = (uint32_t)(hdr[8] | (hdr[9] << 8) | (hdr[10] << 16) | (hdr[11] << 24));
-          okHdr = (sr >= 8000 && sr <= 22050 && sc > 0 && chk.size() > 12);
-        }
-        if (chk) chk.close();
-        if (okHdr) {
-          LittleFS.remove("/horn.adpcm");
-          LittleFS.rename("/horn.tmp", "/horn.adpcm");
-          audio.refreshCustomHorn();
-        } else {
-          LittleFS.remove("/horn.tmp");
-          hornUploadErr = true;
-        }
-      } else {
-        LittleFS.remove("/horn.tmp");
-      }
-      audio.pauseFiles(false);
-    } else if (upload.status == UPLOAD_FILE_ABORTED) {
-      if (hornUploadFile) hornUploadFile.close();
-      LittleFS.remove("/horn.tmp");
-      hornUploadErr = true;
-      audio.pauseFiles(false);
-    }
-  });
-
   server.on("/api/horn-delete", HTTP_POST, []() {
-    audio.pauseFiles(true);
-    if (audio.isFsReady()) LittleFS.remove("/horn.adpcm");
-    audio.refreshCustomHorn();
-    audio.pauseFiles(false);
-    eventLog.log("[HORN] Custom horn removed — reverted to built-in synth");
+    audio.deleteSlot(0);
+    eventLog.log("[HORN] Custom horn removed — slot 1 cleared");
     server.send(200, "application/json", "{\"success\":true}");
   });
 
-  // REST API: Today's NHL Slate & Temporary Cheer Override
+  // REST API: Today's NHL Slate & Temporary Cheer Override (supports ?date=YYYY-MM-DD to avoid /score/now rollover lag)
   server.on("/api/today-games", HTTP_GET, []() {
     if (isApMode || WiFi.status() != WL_CONNECTED || otaProgress.inProgress) {
       server.send(200, "application/json", "{\"games\":[],\"offline\":true}");
       return;
     }
+    String reqDate = server.hasArg("date") ? server.arg("date") : "";
+    bool validDate = (reqDate.length() == 10 && reqDate[4] == '-' && reqDate[7] == '-');
+    for (int i = 0; validDate && i < 10; i++) {
+      if (i != 4 && i != 7 && !isDigit(reqDate[i])) validDate = false;
+    }
+    String url = validDate
+      ? ("https://api-web.nhle.com/v1/score/" + reqDate)
+      : String("https://api-web.nhle.com/v1/score/now");
+
     WiFiClientSecure client;
     client.setInsecure();
     HTTPClient http;
     http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
     http.setTimeout(8000);
-    if (!http.begin(client, "https://api-web.nhle.com/v1/score/now")) {
+    if (!http.begin(client, url)) {
       server.send(500, "application/json", "{\"games\":[],\"error\":\"begin\"}");
       return;
     }
@@ -2532,7 +2891,11 @@ void setupWebServer() {
     String payload = http.getString();
     http.end();
 
-    String out = "{\"games\":[";
+    String apiCurDate = "";
+    jsonExtractString(payload, "currentDate", apiCurDate);
+    if (apiCurDate.length() == 0 && validDate) apiCurDate = reqDate;
+
+    String out = "{\"date\":\"" + jsonEscape(apiCurDate) + "\",\"games\":[";
     int gPos = payload.indexOf("\"games\":[");
     bool first = true;
     if (gPos >= 0) {
@@ -2695,6 +3058,11 @@ void loadConfiguration() {
   config.display_rotation = prefs.getUChar("disp_rot", 0);
   config.display_mirror = prefs.getBool("disp_mir", false);
   config.display_brightness = prefs.getUChar("disp_bri", 220);
+  config.display_sleep_policy = prefs.getUChar("disp_pol", 0);
+  config.display_quiet_start = prefs.getUChar("disp_qs", 23);
+  config.display_quiet_end = prefs.getUChar("disp_qe", 8);
+  config.display_manual_off = prefs.getBool("disp_off", false);
+  config.tz_offset_min = (int16_t)prefs.getShort("tz_off", -300);
 
   config.led_layout = prefs.getUChar("led_lay", LED_LAYOUT_RING);
   uint16_t legacyTotal = prefs.getUShort("n_leds", NUM_LEDS_DEFAULT);
@@ -2732,24 +3100,95 @@ void loadConfiguration() {
   config.goal_classic_red = prefs.getBool("goal_red", false);
   config.beacon_profile = prefs.getUChar("bcn_prof", 0);
   config.beacon_dual = prefs.getBool("bcn_dual", false);
+  config.goal_lights_enabled = prefs.getBool("g_lgt", true);
+  config.goal_display_enabled = prefs.getBool("g_dsp", true);
+  goalSoundExplicitlySet = prefs.isKey("g_snd");
+  config.goal_sound_id = prefs.getUChar("g_snd", 1);
+  config.goal_volume = prefs.getUChar("g_vol", 0);
 
   config.alert_opponent_goal = prefs.getBool("opp", false);
   config.alert_opponent_sound = prefs.getBool("opp_snd", true);
+  config.opp_lights_enabled = prefs.getBool("o_lgt", true);
+  config.opp_display_enabled = prefs.getBool("o_dsp", true);
+  config.opp_effect = prefs.getUChar("o_eff", 0);
+  config.alert_opponent_color = prefs.getUChar("o_col", 0);
+  config.opp_sound_id = prefs.isKey("o_snd") ? prefs.getUChar("o_snd", 7) : (config.alert_opponent_sound ? 7 : 0);
+  config.opp_volume = prefs.getUChar("o_vol", 0);
+
   config.alert_power_play = prefs.getBool("pp", true);
   config.alert_power_play_sound = prefs.getBool("pp_snd", true);
+  config.pp_lights_enabled = prefs.getBool("p_lgt", true);
+  config.pp_display_enabled = prefs.getBool("p_dsp", true);
+  config.pp_effect = prefs.getUChar("p_eff", 0);
+  config.alert_power_play_color = prefs.getUChar("p_col", 0);
+  config.pp_sound_id = prefs.isKey("p_snd") ? prefs.getUChar("p_snd", 4) : (config.alert_power_play_sound ? 4 : 0);
+  config.pp_volume = prefs.getUChar("p_vol", 0);
+
   config.alert_period_buzzer = prefs.getBool("buzzer", true);
   config.alert_period_buzzer_sound = prefs.getBool("buzz_snd", true);
+  config.buzzer_lights_enabled = prefs.getBool("z_lgt", true);
+  config.buzzer_display_enabled = prefs.getBool("z_dsp", true);
+  config.buzzer_effect = prefs.getUChar("z_eff", 0);
+  config.alert_period_buzzer_color = prefs.getUChar("z_col", 0);
+  config.buzzer_sound_id = prefs.isKey("z_snd") ? prefs.getUChar("z_snd", 5) : (config.alert_period_buzzer_sound ? 5 : 0);
+  config.buzzer_volume = prefs.getUChar("z_vol", 0);
+
   config.alert_intermission = prefs.getBool("interm", true);
+  config.alert_intermission_style = prefs.getUChar("i_sty", 0);
+  config.intermission_display_enabled = prefs.getBool("i_dsp", true);
+  config.intermission_sound_id = prefs.getUChar("i_snd", 0);
+  config.intermission_volume = prefs.getUChar("i_vol", 0);
+
   config.alert_game_win = prefs.getBool("win", true);
   config.alert_game_win_sound = prefs.getBool("win_snd", true);
+  config.win_lights_enabled = prefs.getBool("w_lgt", true);
+  config.win_display_enabled = prefs.getBool("w_dsp", true);
+  config.alert_game_win_effect = prefs.getUChar("w_eff", 0);
+  config.win_sound_id = prefs.isKey("w_snd") ? prefs.getUChar("w_snd", 6) : (config.alert_game_win_sound ? 6 : 0);
+  config.win_volume = prefs.getUChar("w_vol", 0);
 
   config.broadcast_delay_sec = prefs.getUShort("b_delay", 0);
   config.feed_lag_sec = prefs.getUChar("feed_lag", 6);
+  config.post_game_delay_min = prefs.getUChar("pg_del", 10);
   config.wled_enabled = prefs.getBool("wled_en", false);
   config.wled_events_only = prefs.getBool("wled_ev", true);
   String wHost = prefs.getString("wled_host", "");
   if (wHost.length() > 0) safeStrCopy(config.wled_host, wHost.c_str(), sizeof(config.wled_host));
   config.wled_leds = prefs.getUShort("wled_n", 60);
+
+  if (prefs.isKey("wled_devs")) {
+    size_t wl = prefs.getBytesLength("wled_devs");
+    if (wl == sizeof(config.wled_devices)) {
+      prefs.getBytes("wled_devs", config.wled_devices, wl);
+    }
+  } else if (config.wled_host[0] != '\0') {
+    // Migrate comma-separated legacy wled_host into structured wled_devices[]
+    int slot = 0;
+    const char *raw = config.wled_host;
+    size_t i = 0;
+    while (raw[i] != '\0' && slot < MAX_WLED_DEVICES) {
+      while (raw[i] == ',' || raw[i] == ';' || raw[i] == ' ' || raw[i] == '\t') i++;
+      if (raw[i] == '\0') break;
+      char tok[48]; size_t len = 0;
+      while (raw[i] != '\0' && raw[i] != ',' && raw[i] != ';' && raw[i] != ' ' && raw[i] != '\t') {
+        if (len < sizeof(tok) - 1) tok[len++] = raw[i];
+        i++;
+      }
+      tok[len] = '\0';
+      if (len > 0) {
+        config.wled_devices[slot].enabled = true;
+        safeStrCopy(config.wled_devices[slot].host, tok, sizeof(config.wled_devices[slot].host));
+        config.wled_devices[slot].events_only = config.wled_events_only;
+        config.wled_devices[slot].led_count = config.wled_leds;
+        slot++;
+      }
+    }
+  }
+  for (int i = 0; i < 4; i++) {
+    char nk[12]; snprintf(nk, sizeof(nk), "snd_n%d", i);
+    String sn = prefs.getString(nk, "");
+    if (sn.length() > 0) safeStrCopy(config.sound_names[i], sn.c_str(), sizeof(config.sound_names[i]));
+  }
   config.ntfy_enabled = prefs.getBool("ntfy_en", false);
   String nTop = prefs.getString("ntfy_top", "");
   if (nTop.length() > 0) safeStrCopy(config.ntfy_topic, nTop.c_str(), sizeof(config.ntfy_topic));
@@ -2783,6 +3222,11 @@ void saveConfiguration() {
   prefs.putUChar("disp_rot", config.display_rotation);
   prefs.putBool("disp_mir", config.display_mirror);
   prefs.putUChar("disp_bri", config.display_brightness);
+  prefs.putUChar("disp_pol", config.display_sleep_policy);
+  prefs.putUChar("disp_qs", config.display_quiet_start);
+  prefs.putUChar("disp_qe", config.display_quiet_end);
+  prefs.putBool("disp_off", config.display_manual_off);
+  prefs.putShort("tz_off", config.tz_offset_min);
 
   prefs.putUShort("n_leds", config.num_leds);
   prefs.putUChar("led_lay", config.led_layout);
@@ -2814,23 +3258,61 @@ void saveConfiguration() {
   prefs.putBool("goal_red", config.goal_classic_red);
   prefs.putUChar("bcn_prof", config.beacon_profile);
   prefs.putBool("bcn_dual", config.beacon_dual);
+  prefs.putBool("g_lgt", config.goal_lights_enabled);
+  prefs.putBool("g_dsp", config.goal_display_enabled);
+  prefs.putUChar("g_snd", config.goal_sound_id);
+  prefs.putUChar("g_vol", config.goal_volume);
 
   prefs.putBool("opp", config.alert_opponent_goal);
-  prefs.putBool("opp_snd", config.alert_opponent_sound);
+  prefs.putBool("opp_snd", config.opp_sound_id != 0);
+  prefs.putBool("o_lgt", config.opp_lights_enabled);
+  prefs.putBool("o_dsp", config.opp_display_enabled);
+  prefs.putUChar("o_eff", config.opp_effect);
+  prefs.putUChar("o_col", config.alert_opponent_color);
+  prefs.putUChar("o_snd", config.opp_sound_id);
+  prefs.putUChar("o_vol", config.opp_volume);
+
   prefs.putBool("pp", config.alert_power_play);
-  prefs.putBool("pp_snd", config.alert_power_play_sound);
+  prefs.putBool("pp_snd", config.pp_sound_id != 0);
+  prefs.putBool("p_lgt", config.pp_lights_enabled);
+  prefs.putBool("p_dsp", config.pp_display_enabled);
+  prefs.putUChar("p_eff", config.pp_effect);
+  prefs.putUChar("p_col", config.alert_power_play_color);
+  prefs.putUChar("p_snd", config.pp_sound_id);
+  prefs.putUChar("p_vol", config.pp_volume);
+
   prefs.putBool("buzzer", config.alert_period_buzzer);
-  prefs.putBool("buzz_snd", config.alert_period_buzzer_sound);
+  prefs.putBool("buzz_snd", config.buzzer_sound_id != 0);
+  prefs.putBool("z_lgt", config.buzzer_lights_enabled);
+  prefs.putBool("z_dsp", config.buzzer_display_enabled);
+  prefs.putUChar("z_eff", config.buzzer_effect);
+  prefs.putUChar("z_col", config.alert_period_buzzer_color);
+  prefs.putUChar("z_snd", config.buzzer_sound_id);
+  prefs.putUChar("z_vol", config.buzzer_volume);
+
   prefs.putBool("interm", config.alert_intermission);
+  prefs.putUChar("i_sty", config.alert_intermission_style);
+  prefs.putBool("i_dsp", config.intermission_display_enabled);
+  prefs.putUChar("i_snd", config.intermission_sound_id);
+  prefs.putUChar("i_vol", config.intermission_volume);
+
   prefs.putBool("win", config.alert_game_win);
-  prefs.putBool("win_snd", config.alert_game_win_sound);
+  prefs.putBool("win_snd", config.win_sound_id != 0);
+  prefs.putBool("w_lgt", config.win_lights_enabled);
+  prefs.putBool("w_dsp", config.win_display_enabled);
+  prefs.putUChar("w_eff", config.alert_game_win_effect);
+  prefs.putUChar("w_snd", config.win_sound_id);
+  prefs.putUChar("w_vol", config.win_volume);
 
   prefs.putUShort("b_delay", config.broadcast_delay_sec);
   prefs.putUChar("feed_lag", config.feed_lag_sec);
+  prefs.putUChar("pg_del", config.post_game_delay_min);
   prefs.putBool("wled_en", config.wled_enabled);
-  prefs.putBool("wled_ev", config.wled_events_only);
-  prefs.putString("wled_host", config.wled_host);
-  prefs.putUShort("wled_n", config.wled_leds);
+  prefs.putBytes("wled_devs", config.wled_devices, sizeof(config.wled_devices));
+  for (int i = 0; i < 4; i++) {
+    char nk[12]; snprintf(nk, sizeof(nk), "snd_n%d", i);
+    prefs.putString(nk, config.sound_names[i]);
+  }
   prefs.putBool("ntfy_en", config.ntfy_enabled);
   prefs.putString("ntfy_top", config.ntfy_topic);
   prefs.putBool("ask_game", config.ask_before_game);

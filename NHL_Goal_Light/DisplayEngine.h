@@ -146,6 +146,7 @@ private:
   bool hwReady;
   bool enabled;
   bool gameMuted;
+  bool policySleeping;
   bool sleeping;
   bool forceActiveForTest;
   uint8_t rotation;
@@ -341,6 +342,7 @@ public:
   DisplayEngine() : hwReady(false),
                     enabled(false),
                     gameMuted(false),
+                    policySleeping(false),
                     sleeping(false),
                     forceActiveForTest(false),
                     rotation(0),
@@ -441,6 +443,15 @@ public:
     lastSig = "";
   }
 
+  void setPolicySleep(bool sleep) {
+    if (policySleeping == sleep) return;
+    policySleeping = sleep;
+    dirty = true;
+    lastSig = "";
+  }
+
+  bool isSleeping() const { return sleeping; }
+
   void showEvent(DispMode mode, uint32_t durationMs = 5000, bool allowForTest = false) {
     activeMode = mode;
     modeUntilMs = (durationMs > 0) ? (millis() + durationMs) : 0;
@@ -466,7 +477,7 @@ public:
       clearEvent();
     }
 
-    bool activeByCfg = (enabled && !gameMuted) || forceActiveForTest;
+    bool activeByCfg = (enabled && !gameMuted && !policySleeping) || forceActiveForTest;
     if (!activeByCfg || activeMode == DISP_TEST_SLEEP) {
       setSleeping(true);
       lastRenderedMode = activeByCfg ? DISP_TEST_SLEEP : DISP_OFF;
