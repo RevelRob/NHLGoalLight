@@ -154,3 +154,10 @@ flowchart TD
    - **USB-C CLI (`ESP32-S3FH4R2`)**: Run `./flash_device.sh` from `Firmware/` to erase flash and write `docs/builds/merged.bin` (`4MB`, `dio`, `40m`), or compile `NHL_Goal_Light/NHL_Goal_Light.ino` via `arduino-cli` / PlatformIO (`pio run -e esp32s3_super_mini`).
 2. **First Boot (Improv USB or Captive Portal)**: If Wi-Fi credentials were not pushed via Improv USB and flash credentials are blank/unreachable, the device starts `NHL-Goal-Light-Setup` (`192.168.4.1`). Connect, open the setup portal on the **System** tab, pick your scanned network, and click **Save & Apply Settings**.
 3. **Normal Operation & Diagnostics**: Open the mDNS hostname shown in the **System** tab (default `http://goallight-<mac>.local`, or `<custom>.local`) to pick your team, calibrate TV delay, run the **Hardware Bench Test Studio**, or watch live telemetry in `#tab-dev` or via `python3 Firmware/scripts/watch_live.py <host>`.
+
+---
+
+## 📄 License
+
+- **Firmware & Software (`NHLGoalLight`)**: Licensed under the **[MIT License](LICENSE)** — free to use, fork, modify, and share with credit (`Copyright (c) 2026 RevelRob`).
+- **3D Models & Carrier PCB (`MakerWorld`)**: The 3D-printable V3 enclosure files and Carrier PCB (`Rev 4.12`) Gerbers on MakerWorld remain under the **MakerWorld Standard Digital File License** (non-commercial) separately.
