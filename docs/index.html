@@ -3,32 +3,28 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DIY NHL Goal Light - Free &amp; Open Source Hockey Beacon</title>
-  <meta name="description" content="Build your own real-time DIY NHL Goal Light with an ESP32-S3 and WS2812B LEDs. Free, open source, browser-flashed, with WLED sync and round LCD support.">
+  <title>DIY NHL Goal Light - Free & Open Source Hockey Celebration Beacon</title>
+  <meta name="description" content="Build your own real-time DIY NHL Goal Light with an ESP32-S3 and NeoPixels. 100% free, open-source, web-flashed, and Home Assistant compatible.">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 
   <style>
     :root {
-      --bg: #090d12;
-      --surface: #121821;
-      --surface-recessed: #0c1118;
-      --control-bg: #1b2432;
-      --control-hover: #243044;
-      --control-active: #151d29;
-      --border-control: #62738a;
-      --divider: rgba(160, 177, 198, 0.22);
-      --text: #f2f5f9;
-      --text-muted: #a0b1c6;
-      --accent: #c81d2d;
-      --accent-hover: #b11826;
-      --accent-active: #961420;
-      --accent-text: #ff6b78;
-      --info: #7cc4ff;
-      --success-text: #5ee18a;
-      --success-border: #2ea043;
-      --focus-ring: #7cc4ff;
-      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --bg: #0b0e14;
+      --card-bg: #151b23;
+      --card-border: #30363d;
+      --card-hover: #1c2430;
+      --text: #f0f6fc;
+      --text-muted: #8b949e;
+      --accent: #e63946;
+      --accent-glow: rgba(230, 57, 70, 0.4);
+      --gold: #f59e0b;
+      --ice: #38bdf8;
+      --success: #2ea043;
+      --font: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -39,750 +35,707 @@
       line-height: 1.6;
       overflow-x: hidden;
     }
-    a[href], button, summary { cursor: pointer; }
-    button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: 0.65; }
-    a:focus-visible, button:focus-visible, summary:focus-visible {
-      outline: 2px solid var(--focus-ring);
-      outline-offset: 2px;
+
+    /* Navigation */
+    .navbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 28px;
+      background: rgba(11, 14, 20, 0.85);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--card-border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: -0.5px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .nav-link {
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 600;
+      transition: color 0.2s;
+    }
+    .nav-link:hover { color: var(--text); }
+    .nav-btn {
+      padding: 8px 16px;
+      background: var(--accent);
+      color: white;
+      text-decoration: none;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      transition: all 0.2s;
+      box-shadow: 0 2px 10px var(--accent-glow);
+    }
+    .nav-btn:hover {
+      opacity: 0.92;
+      transform: translateY(-1px);
     }
 
+    /* Container */
     .container {
       max-width: 1080px;
       margin: 0 auto;
       padding: 0 20px;
     }
 
-    /* Sticky navigation bar (single backdrop-filter surface on this page) */
-    .navbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      padding: 12px 24px;
-      background: rgba(9, 13, 18, 0.92);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--divider);
-      position: sticky;
-      top: 0;
-      z-index: 100;
+    /* Hero Section */
+    .hero {
+      padding: 72px 0 54px;
+      text-align: center;
+      position: relative;
     }
-    .nav-brand {
+    .hero-badge {
       display: inline-flex;
-      align-items: center;
-      min-height: 44px;
-      font-size: 1.1rem;
-      font-weight: 800;
-      color: var(--text);
-      text-decoration: none;
-      letter-spacing: -0.02em;
-    }
-    .nav-links {
-      display: flex;
       align-items: center;
       gap: 8px;
-    }
-    .nav-link {
-      display: inline-flex;
-      align-items: center;
-      min-height: 44px;
-      padding: 8px 12px;
-      color: var(--text-muted);
-      text-decoration: none;
-      font-size: 0.9rem;
-      font-weight: 600;
-      border-radius: 8px;
-      transition: color 0.15s ease, background-color 0.15s ease;
-    }
-    .nav-link:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
-    .nav-link:active { background: var(--control-active); }
-    .nav-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 44px;
-      padding: 8px 16px;
-      background: var(--accent);
-      color: #fff;
-      text-decoration: none;
-      border-radius: 8px;
-      font-size: 0.9rem;
+      padding: 6px 14px;
+      border-radius: 30px;
+      background: rgba(230, 57, 70, 0.12);
+      border: 1px solid rgba(230, 57, 70, 0.3);
+      color: var(--accent);
+      font-size: 0.85rem;
       font-weight: 700;
-      transition: background-color 0.15s ease, transform 0.08s ease;
-    }
-    .nav-btn:hover { background: var(--accent-hover); }
-    .nav-btn:active { background: var(--accent-active); transform: translateY(1px); }
-    .nav-toggle {
-      display: none;
-      min-height: 44px;
-      min-width: 76px;
-      padding: 8px 14px;
-      background: var(--control-bg);
-      color: var(--text);
-      border: 1px solid var(--border-control);
-      border-radius: 8px;
-      font-size: 0.9rem;
-      font-weight: 600;
-    }
-    .nav-toggle:hover { background: var(--control-hover); }
-    .nav-toggle:active { background: var(--control-active); transform: translateY(1px); }
-
-    /* Hero section */
-    .hero {
-      padding: 68px 0 52px;
-      max-width: 780px;
-      margin: 0 auto;
-      text-align: center;
+      margin-bottom: 20px;
     }
     .hero h1 {
-      font-size: clamp(2.1rem, 5vw, 3.2rem);
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1.12;
-      color: var(--text);
-      margin-bottom: 18px;
+      font-size: 3.2rem;
+      font-weight: 900;
+      letter-spacing: -1.2px;
+      line-height: 1.15;
+      margin-bottom: 20px;
+      background: linear-gradient(180deg, #ffffff 0%, #c9d1d9 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
     }
     .hero p {
-      font-size: 1.12rem;
+      font-size: 1.2rem;
       color: var(--text-muted);
-      max-width: 640px;
-      margin: 0 auto 30px;
+      max-width: 680px;
+      margin: 0 auto 32px;
     }
     .hero-actions {
       display: flex;
       justify-content: center;
-      gap: 12px;
+      gap: 14px;
       flex-wrap: wrap;
-    }
-    .btn-primary, .btn-secondary {
-      min-height: 48px;
-      padding: 12px 24px;
-      font-size: 0.98rem;
-      font-weight: 700;
-      border-radius: 10px;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      transition: background-color 0.15s ease, transform 0.08s ease;
+      margin-bottom: 36px;
     }
     .btn-primary {
+      padding: 14px 28px;
       background: var(--accent);
-      color: #fff;
-      border: 1px solid transparent;
-    }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-primary:active { background: var(--accent-active); transform: translateY(1px); }
-    .btn-secondary {
-      background: var(--control-bg);
-      color: var(--text);
-      border: 1px solid var(--border-control);
-    }
-    .btn-secondary:hover:not(:disabled) { background: var(--control-hover); }
-    .btn-secondary:active:not(:disabled) { background: var(--control-active); transform: translateY(1px); }
-
-    /* Shared section rhythm */
-    .section {
-      padding: 52px 0;
-      border-top: 1px solid var(--divider);
-    }
-    .section-header {
-      margin-bottom: 30px;
-    }
-    .section-title {
-      font-size: clamp(1.5rem, 3vw, 2rem);
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      margin-bottom: 8px;
-    }
-    .section-subtitle {
-      color: var(--text-muted);
-      font-size: 1.02rem;
-      max-width: 680px;
-    }
-
-    /* Two-tier feature layout for clear hierarchy */
-    .flagship-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      margin-bottom: 20px;
-    }
-    .flagship-card {
-      background: var(--surface);
-      border: 1px solid var(--border-control);
-      border-radius: 16px;
-      padding: 28px;
-    }
-    .flagship-card h3 {
-      font-size: 1.3rem;
-      font-weight: 700;
-      margin-bottom: 10px;
-    }
-    .flagship-card p {
-      color: var(--text-muted);
-      font-size: 0.96rem;
-      line-height: 1.6;
-    }
-    .flagship-stat {
-      display: inline-block;
-      margin-bottom: 12px;
-      font-size: 0.8rem;
-      font-weight: 700;
-      color: var(--accent-text);
-      font-variant-numeric: tabular-nums;
-    }
-    .compact-list {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0 32px;
-      border-top: 1px solid var(--divider);
-    }
-    .compact-item {
-      padding: 20px 0;
-      border-bottom: 1px solid var(--divider);
-    }
-    .compact-item h3 {
+      color: white;
       font-size: 1.05rem;
       font-weight: 700;
-      margin-bottom: 6px;
+      border-radius: 12px;
+      text-decoration: none;
+      transition: all 0.2s;
+      box-shadow: 0 4px 20px var(--accent-glow);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
     }
-    .compact-item p {
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 26px var(--accent-glow);
+    }
+    .btn-secondary {
+      padding: 14px 24px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      font-size: 1rem;
+      font-weight: 600;
+      border-radius: 12px;
+      text-decoration: none;
+      border: 1px solid var(--card-border);
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    /* Feature Grid */
+    .features {
+      padding: 40px 0 60px;
+    }
+    .section-title {
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: -0.6px;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+    .section-subtitle {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 1.05rem;
+      margin-bottom: 40px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 20px;
+    }
+    .feature-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 26px;
+      transition: transform 0.2s, border-color 0.2s;
+    }
+    .feature-card:hover {
+      transform: translateY(-3px);
+      border-color: rgba(230, 57, 70, 0.5);
+    }
+    .feature-icon {
+      font-size: 2.2rem;
+      margin-bottom: 14px;
+      display: inline-block;
+    }
+    .feature-card h3 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .feature-card p {
       color: var(--text-muted);
       font-size: 0.92rem;
       line-height: 1.55;
     }
 
-    /* Hardware parts */
+    /* Hardware Table */
+    .hardware-section {
+      padding: 50px 0;
+      border-top: 1px solid var(--card-border);
+    }
     .parts-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 24px;
+      margin-top: 28px;
+    }
+    @media (max-width: 768px) {
+      .parts-grid { grid-template-columns: 1fr; }
+      .hero h1 { font-size: 2.3rem; }
+      .nav-links .nav-link { display: none; }
     }
     .parts-card {
-      background: var(--surface);
-      border: 1px solid var(--border-control);
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
       border-radius: 16px;
-      padding: 24px;
+      padding: 26px;
     }
     .parts-card h3 {
-      font-size: 1.18rem;
+      font-size: 1.25rem;
       font-weight: 700;
-      margin-bottom: 14px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
-    .parts-list { list-style: none; }
+    .parts-list {
+      list-style: none;
+    }
     .parts-list li {
-      padding: 12px 0;
-      border-bottom: 1px solid var(--divider);
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
       display: flex;
       justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
+      align-items: center;
       font-size: 0.92rem;
     }
     .parts-list li:last-child { border-bottom: none; }
     .part-name { font-weight: 600; color: var(--text); }
-    .part-desc { font-size: 0.84rem; color: var(--text-muted); display: block; margin-top: 2px; }
+    .part-desc { font-size: 0.8rem; color: var(--text-muted); display: block; }
     .part-tag {
-      flex: none;
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       padding: 3px 8px;
       border-radius: 6px;
-      background: rgba(46, 160, 67, 0.18);
-      color: var(--success-text);
-      border: 1px solid var(--success-border);
+      background: rgba(46, 160, 67, 0.15);
+      color: #3fb950;
       font-weight: 700;
     }
     .part-tag.optional {
-      background: rgba(124, 196, 255, 0.15);
-      color: var(--info);
-      border-color: rgba(124, 196, 255, 0.45);
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--ice);
     }
 
-    /* Wiring table */
-    .scroll-hint {
-      display: none;
-      font-size: 0.82rem;
-      color: var(--text-muted);
-      margin-bottom: 8px;
+    /* Wiring Section */
+    .wiring-section {
+      padding: 50px 0;
+      border-top: 1px solid var(--card-border);
     }
     .wiring-table-wrap {
       overflow-x: auto;
-      background: var(--surface);
-      border: 1px solid var(--border-control);
-      border-radius: 12px;
+      margin-top: 24px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
     }
     table.wiring-table {
       width: 100%;
-      min-width: 620px;
       border-collapse: collapse;
       text-align: left;
       font-size: 0.9rem;
     }
     table.wiring-table th {
-      background: var(--surface-recessed);
-      padding: 13px 16px;
-      border-bottom: 1px solid var(--border-control);
+      background: rgba(255, 255, 255, 0.04);
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--card-border);
       font-weight: 700;
       color: var(--text);
     }
     table.wiring-table td {
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--divider);
-      color: var(--text);
+      padding: 12px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      color: #c9d1d9;
     }
     table.wiring-table tr:last-child td { border-bottom: none; }
     .pin-badge {
       display: inline-block;
       padding: 2px 7px;
-      border-radius: 6px;
-      background: var(--control-bg);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.82rem;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      font-family: monospace;
       font-weight: 700;
-      color: var(--info);
-      font-variant-numeric: tabular-nums;
+      color: #58a6ff;
     }
 
-    /* Assembly sequence */
-    .step-list {
+    /* Guide Steps */
+    .steps-section {
+      padding: 50px 0;
+      border-top: 1px solid var(--card-border);
+    }
+    .step-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
       gap: 20px;
+      margin-top: 28px;
     }
     .step-box {
-      border-top: 2px solid var(--accent);
-      padding-top: 16px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 22px;
+      position: relative;
     }
     .step-num {
-      font-size: 0.8rem;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: white;
       font-weight: 800;
-      color: var(--accent-text);
-      margin-bottom: 6px;
-      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+      font-size: 0.95rem;
     }
-    .step-box h3 {
-      font-size: 1.08rem;
-      font-weight: 700;
+    .step-box h4 {
+      font-size: 1.1rem;
       margin-bottom: 8px;
     }
     .step-box p {
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       color: var(--text-muted);
-      line-height: 1.55;
-    }
-    .step-box a {
-      color: var(--info);
-      font-weight: 600;
-      text-decoration: underline;
+      line-height: 1.5;
     }
 
-    /* Transparency section */
+    /* Transparency & Open Source */
+    .transparency-section {
+      padding: 50px 0;
+      border-top: 1px solid var(--card-border);
+    }
     .callout-box {
-      background: var(--surface);
-      border: 1px solid var(--border-control);
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--card-border);
       border-radius: 16px;
-      padding: 28px;
+      padding: 32px 28px;
+      margin-top: 24px;
     }
     .callout-box h3 {
-      font-size: 1.15rem;
-      font-weight: 700;
-      margin-bottom: 8px;
+      font-size: 1.3rem;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
-    .callout-box h3 + p { margin-bottom: 22px; }
     .callout-box p {
       color: var(--text-muted);
       font-size: 0.95rem;
       line-height: 1.6;
+      margin-bottom: 16px;
     }
-    .callout-actions {
-      margin-top: 24px;
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
+    .callout-box p:last-child { margin-bottom: 0; }
 
     /* Footer */
     footer {
-      border-top: 1px solid var(--divider);
-      padding: 36px 0;
+      border-top: 1px solid var(--card-border);
+      padding: 40px 0;
       text-align: center;
       font-size: 0.85rem;
       color: var(--text-muted);
-      background: var(--surface-recessed);
+      background: #080a0f;
     }
     footer a {
-      color: var(--info);
-      text-decoration: underline;
+      color: #58a6ff;
+      text-decoration: none;
     }
-
-    @media (max-width: 960px) {
-      .step-list { grid-template-columns: 1fr 1fr; }
-    }
-    @media (max-width: 768px) {
-      .navbar {
-        flex-wrap: wrap;
-        padding: 10px 16px;
-      }
-      .nav-toggle { display: inline-flex; align-items: center; justify-content: center; }
-      .nav-links {
-        display: none;
-        width: 100%;
-        flex-direction: column;
-        align-items: stretch;
-        padding-top: 10px;
-        border-top: 1px solid var(--divider);
-      }
-      .nav-links.open { display: flex; }
-      .nav-link, .nav-btn { width: 100%; justify-content: center; }
-      .flagship-grid, .compact-list, .parts-grid, .step-list {
-        grid-template-columns: 1fr;
-      }
-      .scroll-hint { display: block; }
-      .hero { padding: 48px 0 36px; }
-      .section { padding: 40px 0; }
-      .flagship-card, .parts-card, .callout-box { padding: 20px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
-      }
-    }
+    footer a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid #58a6ff; outline-offset: 2px; }
   </style>
 </head>
 <body>
 
+  <!-- Navigation Bar -->
   <header class="navbar">
-    <a href="#" class="nav-brand">NHL Goal Light</a>
-    <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="primaryNav">Menu</button>
-    <nav class="nav-links" id="primaryNav" aria-label="Primary navigation">
+    <a href="#" class="nav-brand">
+      <span>🚨</span>
+      <span>NHL Goal Light</span>
+    </a>
+    <nav class="nav-links">
       <a href="#features" class="nav-link">Features</a>
       <a href="#hardware" class="nav-link">Hardware</a>
       <a href="#wiring" class="nav-link">Wiring</a>
       <a href="#guide" class="nav-link">Quick Start</a>
-      <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" rel="noopener noreferrer" class="nav-link">GitHub</a>
-      <a href="./flasher/" class="nav-btn">Web Flasher</a>
+      <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" class="nav-link" rel="noopener noreferrer">GitHub</a>
+      <a href="./flasher/" class="nav-btn">⚡ Web Flasher</a>
     </nav>
   </header>
 
-  <main>
-    <section class="hero container">
-      <h1>DIY Smart NHL Goal Light</h1>
-      <p>A real-time connected goal beacon and horn for hockey fans. Built with an ESP32-S3, WS2812B LEDs, synthesized arena audio, optional round LCD scoreboard, and zero subscription fees.</p>
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="container">
+      <div class="hero-badge">🍁 100% Free & Open-Source Hockey Project</div>
+      <h1>The Ultimate DIY Smart<br>NHL Goal Light</h1>
+      <p>A real-time connected goal beacon and horn for every hockey fan. Built with an ESP32-S3, vibrant NeoPixel ring, arena audio, Home Assistant support, and zero subscription fees.</p>
 
       <div class="hero-actions">
-        <a href="./flasher/" class="btn-primary">Open Web Flasher</a>
-        <!-- TODO: link MakerWorld listing URL once published -->
-        <button type="button" class="btn-secondary" disabled aria-disabled="true">3D Print Files (Coming soon)</button>
-        <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" rel="noopener noreferrer" class="btn-secondary">View Source on GitHub</a>
+        <a href="./flasher/" class="btn-primary">
+          <span>⚡</span>
+          <span>Web Browser Flasher</span>
+        </a>
+        <a href="https://makerworld.com/en" target="_blank" class="btn-secondary" title="3D printable enclosure files coming soon on MakerWorld" rel="noopener noreferrer">
+          <span>🖨️</span>
+          <span>3D Print Files (MakerWorld)</span>
+        </a>
+        <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" class="btn-secondary" rel="noopener noreferrer">
+          <span>⭐</span>
+          <span>View on GitHub</span>
+        </a>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <section id="features" class="section">
-      <div class="container">
-        <div class="section-header">
-          <h2 class="section-title">Built for live hockey</h2>
-          <p class="section-subtitle">No subscriptions, no cloud relay, and no coding required to flash or configure.</p>
+  <!-- Features Grid -->
+  <section id="features" class="features">
+    <div class="container">
+      <h2 class="section-title">Built for Real Hockey Fans</h2>
+      <p class="section-subtitle">Zero subscription costs. No cloud accounts required. Pure open-source hockey excitement.</p>
+
+      <div class="grid-3">
+        <div class="feature-card">
+          <div class="feature-icon">🏒</div>
+          <h3>Live NHL API Synchronisation</h3>
+          <p>Direct real-time polling against the official NHL cloud API. Automatically detects live goals, power play opportunities, intermission countdowns, and game win celebrations.</p>
         </div>
 
-        <div class="flagship-grid">
-          <article class="flagship-card">
-            <span class="flagship-stat">0 to 180s buffer</span>
-            <h3>Live NHL API and TV broadcast sync</h3>
-            <p>Polls the official NHL API directly from the ESP32-S3 to detect goals, power plays, intermissions, and game wins. Buffer celebrations from 0 to 180 seconds with clock matching, whistle/faceoff taps, and automatic rollback if a goal is disallowed.</p>
-          </article>
-
-          <article class="flagship-card">
-            <span class="flagship-stat">8 modes + 12 idle</span>
-            <h3>Celebration lighting, arena audio, and round LCD</h3>
-            <p>Runs 8 goal lighting modes (including a 71 FPS Rotating Halogen Beacon, Arena Strobe, Dual Siren, Heartbeat, Theater Chase, Sparkle, and Larson Scanner), 12 ambient idle modes, MAX98357A I2S goal horns, and an optional 1.28&quot; GC9A01 round scoreboard display.</p>
-          </article>
+        <div class="feature-card">
+          <div class="feature-icon">💡</div>
+          <h3>8 Dynamic Celebration Lighting Modes</h3>
+          <p>Rotating Halogen Beacon, Arena Strobe, Team Colour Breathe, Dual Siren, and Heartbeat. Fully customizable for 16-LED rings, spirals, and custom strips with reverse rotation options.</p>
         </div>
 
-        <div class="compact-list">
-          <article class="compact-item">
-            <h3>Multi-controller WLED room sync</h3>
-            <p>Mirrors live 50 FPS LED frames over UDP DNRGB (or sends segment/preset JSON commands) to up to 4 companion WLED controllers, plus REST API endpoints for local scripts.</p>
-          </article>
-
-          <article class="compact-item">
-            <h3>Custom sound clips</h3>
-            <p>Trim and upload up to 4 custom audio clips directly from the browser into onboard LittleFS storage, or use the built-in offline I2S goal horn and buzzer synthesizers.</p>
-          </article>
-
-          <article class="compact-item">
-            <h3>Installable local web portal</h3>
-            <p>Save the device control panel to your phone home screen. Adjust brightness, volume, team selection, granular game muting, and display settings over your local Wi-Fi.</p>
-          </article>
-
-          <article class="compact-item">
-            <h3>Pre-game push alerts via ntfy</h3>
-            <p>Optional free ntfy phone notifications remind you before puck drop and pair with standby/auto-off mode so the light stays dark until you arm it for game night.</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section id="hardware" class="section">
-      <div class="container">
-        <div class="section-header">
-          <h2 class="section-title">Hardware and parts list</h2>
-          <p class="section-subtitle">Core components typically cost $15 to $25 USD online, with optional audio, display, and storage upgrades.</p>
+        <div class="feature-card">
+          <div class="feature-icon">🔊</div>
+          <h3>Arena Goal Horn & Sound Effects</h3>
+          <p>MAX98357A I2S Class-D DAC audio integration for authentic arena goal horns, period buzzers, and team victory fanfares. Plays right through your 3W speaker (with or without MicroSD module).</p>
         </div>
 
-        <div class="parts-grid">
-          <div class="parts-card">
-            <h3>Required core components</h3>
-            <ul class="parts-list">
-              <li>
-                <div>
-                  <span class="part-name">ESP32-S3 Super Mini</span>
-                  <span class="part-desc">Compact dual-core microcontroller with Wi-Fi and USB-C (about $3 to $5)</span>
-                </div>
-                <span class="part-tag">Required</span>
-              </li>
-              <li>
-                <div>
-                  <span class="part-name">WS2812B RGB LED Ring (16 or 24 LEDs)</span>
-                  <span class="part-desc">Addressable 5V LED ring; also supports 4 vertical strips or spiral tower</span>
-                </div>
-                <span class="part-tag">Required</span>
-              </li>
-              <li>
-                <div>
-                  <span class="part-name">5V USB-C Power Supply and Data Cable</span>
-                  <span class="part-desc">1A or higher for ring-only builds; 4A to 5A recommended with tower strips</span>
-                </div>
-                <span class="part-tag">Required</span>
-              </li>
-              <li>
-                <div>
-                  <span class="part-name">Jumper Wires or V3 Carrier PCB</span>
-                  <span class="part-desc">Hand-wire with Dupont leads or use the custom V3 Carrier PCB</span>
-                </div>
-                <span class="part-tag">Required</span>
-              </li>
-            </ul>
-          </div>
+        <div class="feature-card">
+          <div class="feature-icon">📱</div>
+          <h3>Installable Web Application</h3>
+          <p>Save the control dashboard to your iPhone or Android home screen with one tap. Operates like a native app with zero browser address bar clutter and custom team icons.</p>
+        </div>
 
-          <div class="parts-card">
-            <h3>Optional upgrades</h3>
-            <ul class="parts-list">
-              <li>
-                <div>
-                  <span class="part-name">MAX98357A I2S Class-D Amplifier</span>
-                  <span class="part-desc">Digital audio DAC and 3.2W amp for horns, buzzers, and chimes</span>
-                </div>
-                <span class="part-tag optional">Optional</span>
-              </li>
-              <li>
-                <div>
-                  <span class="part-name">3W 4-ohm / 8-ohm Mini Speaker</span>
-                  <span class="part-desc">Connects directly to MAX98357A speaker terminals</span>
-                </div>
-                <span class="part-tag optional">Optional</span>
-              </li>
-              <li>
-                <div>
-                  <span class="part-name">GC9A01 1.28&quot; Round LCD Display</span>
-                  <span class="part-desc">Native 40 MHz SPI driver with live score, clock, software dimming, and rotation/mirror controls</span>
-                </div>
-                <span class="part-tag optional">Optional</span>
-              </li>
-              <li>
-                <div>
-                  <span class="part-name">Mini MicroSD SPI Module (3.3V only)</span>
-                  <span class="part-desc">Hardware-ready Carrier PCB expansion slot for future audio pack storage</span>
-                </div>
-                <span class="part-tag optional">Optional</span>
-              </li>
-              <li>
-                <div>
-                  <span class="part-name">Tactile Momentary Pushbutton</span>
-                  <span class="part-desc">Physical test, volume, and Wi-Fi reset button on GPIO 9</span>
-                </div>
-                <span class="part-tag optional">Optional</span>
-              </li>
-            </ul>
-          </div>
+        <div class="feature-card">
+          <div class="feature-icon">🏡</div>
+          <h3>Multi-Controller WLED Sync &amp; REST API</h3>
+          <p>Mirrors live 50 FPS LED frames over UDP DNRGB (or sends segment/preset JSON commands) to up to 4 companion WLED controllers, plus local REST endpoints for automations.</p>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon">⏱️</div>
+          <h3>Broadcast Delay Matcher</h3>
+          <p>TV stream lagging behind real time? Adjust the synchronisation buffer anywhere from 0 to 180 seconds with simple +/- buttons to match your cable or streaming provider perfectly.</p>
         </div>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <section id="wiring" class="section">
-      <div class="container">
-        <div class="section-header">
-          <h2 class="section-title">Wiring and pin connections</h2>
-          <p class="section-subtitle">Standard ESP32-S3 Super Mini pinout matching firmware Config.h and the V3 Carrier PCB.</p>
+  <!-- Hardware Section -->
+  <section id="hardware" class="hardware-section">
+    <div class="container">
+      <h2 class="section-title">Hardware & Parts List</h2>
+      <p class="section-subtitle">Everything you need to build this can be sourced for under $15-$25 online.</p>
+
+      <div class="parts-grid">
+        <div class="parts-card">
+          <h3>📦 Required Core Components</h3>
+          <ul class="parts-list">
+            <li>
+              <div>
+                <span class="part-name">ESP32-S3 Super Mini</span>
+                <span class="part-desc">Compact dual-core microcontroller with built-in Wi-Fi & USB-C (~$3-$5)</span>
+              </div>
+              <span class="part-tag">Required</span>
+            </li>
+            <li>
+              <div>
+                <span class="part-name">WS2812B RGB NeoPixel Ring (16 LEDs)</span>
+                <span class="part-desc">Bright, individually addressable 5V LED ring light (~$2-$4)</span>
+              </div>
+              <span class="part-tag">Required</span>
+            </li>
+            <li>
+              <div>
+                <span class="part-name">5V USB-C Power Supply & Data Cable</span>
+                <span class="part-desc">Standard phone charger (1A or higher) and USB-C data cable</span>
+              </div>
+              <span class="part-tag">Required</span>
+            </li>
+            <li>
+              <div>
+                <span class="part-name">Jumper Wires & Soldering Iron</span>
+                <span class="part-desc">Hookup wire or female-female Dupont wires for connections</span>
+              </div>
+              <span class="part-tag">Required</span>
+            </li>
+          </ul>
         </div>
 
-        <p class="scroll-hint">Swipe sideways to view all wiring columns.</p>
-        <div class="wiring-table-wrap">
-          <table class="wiring-table">
-            <thead>
-              <tr>
-                <th>Component</th>
-                <th>Component Pin</th>
-                <th>ESP32-S3 Pin</th>
-                <th>Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>WS2812B LEDs</strong></td>
-                <td><span class="pin-badge">5V / VCC</span></td>
-                <td><span class="pin-badge">5V</span></td>
-                <td>Connect to ESP32 5V rail or dedicated 5V input</td>
-              </tr>
-              <tr>
-                <td><strong>WS2812B LEDs</strong></td>
-                <td><span class="pin-badge">GND</span></td>
-                <td><span class="pin-badge">GND</span></td>
-                <td>Common system ground</td>
-              </tr>
-              <tr>
-                <td><strong>WS2812B LEDs</strong></td>
-                <td><span class="pin-badge">DI / DIN</span></td>
-                <td><span class="pin-badge">GPIO 4</span></td>
-                <td>Data line (330-ohm series resistor recommended)</td>
-              </tr>
-              <tr>
-                <td><strong>Tactile Button (Optional)</strong></td>
-                <td><span class="pin-badge">Pin A / B</span></td>
-                <td><span class="pin-badge">GPIO 9 / GND</span></td>
-                <td>Internal pull-up (INPUT_PULLUP)</td>
-              </tr>
-              <tr>
-                <td><strong>MAX98357A I2S Amp (Optional)</strong></td>
-                <td><span class="pin-badge">Vin / GND</span></td>
-                <td><span class="pin-badge">5V / GND</span></td>
-                <td>5V supply for 3W Class-D amplifier</td>
-              </tr>
-              <tr>
-                <td><strong>MAX98357A I2S Amp (Optional)</strong></td>
-                <td><span class="pin-badge">BCLK / LRC / DIN</span></td>
-                <td><span class="pin-badge">GPIO 1 / 2 / 3</span></td>
-                <td>I2S bit clock, word select, and serial data</td>
-              </tr>
-              <tr>
-                <td><strong>GC9A01 Round LCD (Optional)</strong></td>
-                <td><span class="pin-badge">SCL / SDA</span></td>
-                <td><span class="pin-badge">GPIO 12 / 11</span></td>
-                <td>Shared SPI clock and MOSI</td>
-              </tr>
-              <tr>
-                <td><strong>GC9A01 Round LCD (Optional)</strong></td>
-                <td><span class="pin-badge">DC / CS / RST</span></td>
-                <td><span class="pin-badge">GPIO 6 / 7 / 5</span></td>
-                <td>No BLK pin required; uses software RGB565 dimming</td>
-              </tr>
-              <tr>
-                <td><strong>MicroSD Module (Optional)</strong></td>
-                <td><span class="pin-badge">CS / MOSI / CLK / MISO</span></td>
-                <td><span class="pin-badge">GPIO 10 / 11 / 12 / 13</span></td>
-                <td>3.3V-direct modules only (no AMS1117 regulator)</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <section id="guide" class="section">
-      <div class="container">
-        <div class="section-header">
-          <h2 class="section-title">Assembly in 4 steps</h2>
-          <p class="section-subtitle">Flash straight from Chrome or Edge without installing Arduino IDE or Python.</p>
-        </div>
-
-        <div class="step-list">
-          <div class="step-box">
-            <div class="step-num">Step 1</div>
-            <h3>Print the enclosure</h3>
-            <p>Download the free 3D printable STL files when the MakerWorld listing goes live and print the base, pedestal, and diffuser dome.</p>
-          </div>
-
-          <div class="step-box">
-            <div class="step-num">Step 2</div>
-            <h3>Wire components</h3>
-            <p>Connect the ESP32-S3, WS2812B LEDs, and optional speaker or GC9A01 display using the pin table above.</p>
-          </div>
-
-          <div class="step-box">
-            <div class="step-num">Step 3</div>
-            <h3>Flash in the browser</h3>
-            <p>Plug in via USB-C, open the <a href="./flasher/">Web Flasher</a> in Chrome or Edge, pick Stable or Beta, and install firmware.</p>
-          </div>
-
-          <div class="step-box">
-            <div class="step-num">Step 4</div>
-            <h3>Connect and pick a team</h3>
-            <p>Send Wi-Fi details over USB (Beta Improv prompt) or join <strong>NHL-Goal-Light-Setup</strong>, pick your team, and save.</p>
-          </div>
+        <div class="parts-card">
+          <h3>✨ Optional Upgrades</h3>
+          <ul class="parts-list">
+            <li>
+              <div>
+                <span class="part-name">MAX98357A I2S Class-D DAC Amplifier</span>
+                <span class="part-desc">I2S digital audio DAC & 3.2W amplifier for synthesized arena horns & buzzers (~$2-$3)</span>
+              </div>
+              <span class="part-tag optional">Optional</span>
+            </li>
+            <li>
+              <div>
+                <span class="part-name">3W 4Ω/8Ω Mini Speaker</span>
+                <span class="part-desc">Small speaker for enclosure mounting (connects to MAX98357A +/- terminals) (~$1-$2)</span>
+              </div>
+              <span class="part-tag optional">Optional</span>
+            </li>
+            <li>
+              <div>
+                <span class="part-name">MicroSD SPI Card Module (Optional)</span>
+                <span class="part-desc">Allows loading custom WAV team goal horn sound files (~$1)</span>
+              </div>
+              <span class="part-tag optional">Optional</span>
+            </li>
+            <li>
+              <div>
+                <span class="part-name">Tactile Momentary Pushbutton</span>
+                <span class="part-desc">Physical celebration test button to trigger lights & horn anytime</span>
+              </div>
+              <span class="part-tag optional">Optional</span>
+            </li>
+            <li>
+              <div>
+                <span class="part-name">GC9A01 1.28" Round LCD Display</span>
+                <span class="part-desc">Active optional round color screen for live game scores, periods, dimming &amp; rotation</span>
+              </div>
+              <span class="part-tag optional">Optional</span>
+            </li>
+          </ul>
         </div>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <section class="section">
-      <div class="container">
-        <div class="section-header">
-          <h2 class="section-title">Open source and transparency</h2>
-          <p class="section-subtitle">How this project is built, licensed, and maintained.</p>
+  <!-- Wiring Section -->
+  <section id="wiring" class="wiring-section">
+    <div class="container">
+      <h2 class="section-title">Wiring & Pin Connections</h2>
+      <p class="section-subtitle">Straightforward, beginner-friendly wiring for the ESP32-S3 Super Mini.</p>
+
+      <div class="wiring-table-wrap">
+        <table class="wiring-table">
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Component Pin</th>
+              <th>ESP32-S3 Pin</th>
+              <th>Description / Wiring Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>NeoPixel Ring</strong></td>
+              <td><span class="pin-badge">5V / VCC</span></td>
+              <td><span class="pin-badge">5V</span></td>
+              <td>Connect to ESP32 5V rail (or direct 5V input)</td>
+            </tr>
+            <tr>
+              <td><strong>NeoPixel Ring</strong></td>
+              <td><span class="pin-badge">GND</span></td>
+              <td><span class="pin-badge">GND</span></td>
+              <td>Common system ground</td>
+            </tr>
+            <tr>
+              <td><strong>NeoPixel Ring</strong></td>
+              <td><span class="pin-badge">DI / DIN</span></td>
+              <td><span class="pin-badge">GPIO 4</span></td>
+              <td>Addressable data signal (optional 330Ω resistor in series)</td>
+            </tr>
+            <tr>
+              <td><strong>Tactile Button (Optional)</strong></td>
+              <td><span class="pin-badge">Pin A</span></td>
+              <td><span class="pin-badge">GPIO 9</span></td>
+              <td>Configured with internal pull-up (INPUT_PULLUP)</td>
+            </tr>
+            <tr>
+              <td><strong>Tactile Button (Optional)</strong></td>
+              <td><span class="pin-badge">Pin B</span></td>
+              <td><span class="pin-badge">GND</span></td>
+              <td>Pressing button pulls GPIO 9 to GND to trigger test</td>
+            </tr>
+            <tr>
+              <td><strong>MAX98357A I2S DAC (Optional)</strong></td>
+              <td><span class="pin-badge">Vin</span></td>
+              <td><span class="pin-badge">5V</span></td>
+              <td>5V power rail for 3W Class-D amplifier</td>
+            </tr>
+            <tr>
+              <td><strong>MAX98357A I2S DAC (Optional)</strong></td>
+              <td><span class="pin-badge">GND</span></td>
+              <td><span class="pin-badge">GND</span></td>
+              <td>Common ground</td>
+            </tr>
+            <tr>
+              <td><strong>MAX98357A I2S DAC (Optional)</strong></td>
+              <td><span class="pin-badge">BCLK</span></td>
+              <td><span class="pin-badge">GPIO 1</span></td>
+              <td>Bit Clock (I2S SCK)</td>
+            </tr>
+            <tr>
+              <td><strong>MAX98357A I2S DAC (Optional)</strong></td>
+              <td><span class="pin-badge">LRC</span></td>
+              <td><span class="pin-badge">GPIO 2</span></td>
+              <td>Word Select / Left-Right Clock (I2S WS)</td>
+            </tr>
+            <tr>
+              <td><strong>MAX98357A I2S DAC (Optional)</strong></td>
+              <td><span class="pin-badge">DIN</span></td>
+              <td><span class="pin-badge">GPIO 3</span></td>
+              <td>Serial Data In (I2S DOUT)</td>
+            </tr>
+            <tr>
+              <td><strong>MicroSD Module (Optional SPI)</strong></td>
+              <td><span class="pin-badge">CS / MOSI / CLK / MISO</span></td>
+              <td><span class="pin-badge">GPIO 10 / 11 / 12 / 13</span></td>
+              <td>Standard SPI bus interface (when hardware SD storage expansion is enabled)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Step-by-Step Guide -->
+  <section id="guide" class="steps-section">
+    <div class="container">
+      <h2 class="section-title">Easy Assembly in 4 Steps</h2>
+      <p class="section-subtitle">You don't need any programming skills or software installations to get up and running.</p>
+
+      <div class="step-grid">
+        <div class="step-box">
+          <div class="step-num">1</div>
+          <h4>3D Print Enclosure</h4>
+          <p>Download the free 3D printable STL files from MakerWorld (placeholder coming soon) and print the base and translucent beacon lens.</p>
         </div>
 
-        <div class="callout-box">
-          <h3>Free and open source (MIT firmware)</h3>
-          <p>This project started as a personal build and is shared openly so hockey fans can build a goal light without commercial prices or monthly fees. All firmware source code and wiring guides are open on GitHub under the MIT License.</p>
+        <div class="step-box">
+          <div class="step-num">2</div>
+          <h4>Wire Components</h4>
+          <p>Connect your ESP32-S3, NeoPixel ring, and optional speaker according to the wiring diagram above.</p>
+        </div>
 
-          <h3>Proudly Vibe Coded</h3>
-          <p>This project is proudly <strong>vibe coded</strong>: built through AI pair-programming and verified with physical hardware testing. Every line of firmware is open on GitHub for review, audits, and pull requests from other makers.</p>
+        <div class="step-box">
+          <div class="step-num">3</div>
+          <h4>1-Click Web Flash</h4>
+          <p>Plug into your PC or Mac via USB-C, open our <a href="./flasher/" style="color:#58a6ff; font-weight:700;">Web Flasher</a> in Chrome or Edge, and click Install. Ready in 60 seconds!</p>
+        </div>
 
-          <div class="callout-actions">
-            <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" rel="noopener noreferrer" class="btn-secondary">View Repository on GitHub</a>
-            <a href="./flasher/" class="btn-primary">Open Web Flasher</a>
-          </div>
+        <div class="step-box">
+          <div class="step-num">4</div>
+          <h4>Pick Your Team</h4>
+          <p>Connect your phone to the <strong>NHL-Goal-Light-Setup</strong> Wi-Fi, select your favourite NHL team, and save. Game on!</p>
         </div>
       </div>
-    </section>
-  </main>
+    </div>
+  </section>
 
+  <!-- Open Source, Donations & Vibe Coding Transparency -->
+  <section class="transparency-section">
+    <div class="container">
+      <h2 class="section-title">Open Source, Community & Transparency</h2>
+      <p class="section-subtitle">Why this project exists, how it was created, and our commitment to the hockey community.</p>
+
+      <div class="callout-box">
+        <h3>🏒 100% Free & Open Source (No Subscriptions Ever)</h3>
+        <p>This project was started for personal enjoyment and shared openly so any hockey fan can build their own goal light without paying hundreds of dollars for commercial devices or monthly subscriptions. The source code, 3D printable files, and wiring guides are released completely free under the permissive MIT Open Source license.</p>
+
+        <h3 style="margin-top:24px;">🤖 Proudly Vibe Coded</h3>
+        <p>This entire project is proudly <strong>vibe coded</strong> — engineered collaboratively through modern AI pair-programming and real-world hardware testing. In an era where AI-assisted development is sometimes questioned, we believe in radical transparency: the entire codebase is 100% open on GitHub for security verification, peer review, and pull requests from other makers.</p>
+
+        <h3 style="margin-top:24px;">☕ Voluntary Community Donations</h3>
+        <p>There are no required fees, paywalls, or feature locks. If you build this goal light and love having it celebrate your team's goals, voluntary contributions are warmly welcomed to help fund experimental development hardware, test sensors, and hockey coffee!</p>
+
+        <div style="margin-top:20px; display:flex; gap:12px; flex-wrap:wrap;">
+          <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" class="btn-secondary" style="font-size:0.88rem; padding:10px 18px;" rel="noopener noreferrer">⭐ Star on GitHub</a>
+          <a href="./flasher/" class="btn-primary" style="font-size:0.88rem; padding:10px 18px;">⚡ Open Web Flasher</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
   <footer>
     <div class="container">
-      <p style="margin-bottom:8px;">NHL Goal Light Project</p>
-      <p>
+      <p style="margin-bottom:8px;">NHL Goal Light Project · 🍁 Built with passion in Canada</p>
+      <p style="font-size:0.78rem; color:var(--text-muted);">
         NHL and NHL team marks are the property of the NHL and its teams. This is an independent, non-commercial open-source fan project.<br>
         Source code available on <a href="https://github.com/RevelRob/NHLGoalLight" target="_blank" rel="noopener noreferrer">GitHub (RevelRob/NHLGoalLight)</a>.
       </p>
     </div>
   </footer>
-
-  <script>
-    const navToggle = document.getElementById('navToggle');
-    const primaryNav = document.getElementById('primaryNav');
-    if (navToggle && primaryNav) {
-      const setOpen = (open) => {
-        primaryNav.classList.toggle('open', open);
-        navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        navToggle.textContent = open ? 'Close' : 'Menu';
-      };
-      navToggle.addEventListener('click', () => {
-        setOpen(!primaryNav.classList.contains('open'));
-      });
-      primaryNav.querySelectorAll('a').forEach(link => {
-        link.addEventListener('click', () => setOpen(false));
-      });
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && primaryNav.classList.contains('open')) {
-          setOpen(false);
-          navToggle.focus();
-        }
-      });
-    }
-  </script>
 
 </body>
 </html>
