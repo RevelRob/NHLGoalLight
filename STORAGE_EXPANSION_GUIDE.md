@@ -114,5 +114,5 @@ spiffs,   data, spiffs,  0x410000, 0xBC0000, # 11.75 MB LittleFS Storage
 
 ## 6. Summary & Recommendation
 
-1. **Out-of-the-Box Today**: Compile and flash [NHL_Goal_Light.ino](NHL_Goal_Light/NHL_Goal_Light.ino) with `ENABLE_MICROSD_MODULE 0` — the built-in `MAX98357A` I2S synthesizer plays goal horns, arena buzzers, and victory fanfares immediately with zero external storage files needed.
-2. **Future Custom Team Horns & LCD Logos**: Populate `U3` with a 3.3V-direct `1×6` Mini MicroSD module and a `FAT32` microSD card (`≤ 32 GB`) — the V3 Carrier PCB `Rev 4.12` and Pedestal rear service window are already wired and mechanically cleared for it.
+1. **Out-of-the-Box Today**: Compile and flash [NHL_Goal_Light.ino](NHL_Goal_Light/NHL_Goal_Light.ino) with `ENABLE_MICROSD_MODULE 0` - the built-in `MAX98357A` I2S synthesizer plays goal horns, arena buzzers, and victory fanfares immediately with zero external storage files needed.
+2. **Future Custom Team Horns & LCD Logos**: Populate `U3` with a 3.3V-direct `1×6` Mini MicroSD module and a `FAT32` microSD card (`≤ 32 GB`) - the V3 Carrier PCB `Rev 4.12` and Pedestal rear service window are already wired and mechanically cleared for it.

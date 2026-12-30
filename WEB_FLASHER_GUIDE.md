@@ -4,7 +4,7 @@ This guide explains how to flash **Revel NHL Goal Light** (**Stable `v1.1.0.6`**
 
 ---
 
-## 1. Browser Web Flasher (ESP Web Tools + Improv Wi-Fi — Zero Code)
+## 1. Browser Web Flasher (ESP Web Tools + Improv Wi-Fi - Zero Code)
 
 The repository hosts ready-to-use ESP Web Tools sites in:
 - [docs/flasher/index.html](docs/flasher/index.html) (published via GitHub Pages at **`https://revelrob.github.io/NHLGoalLight/flasher/`**)
@@ -14,10 +14,10 @@ The repository hosts ready-to-use ESP Web Tools sites in:
 ### User Experience
 1. **Plug In**: Connect the **ESP32-S3 SuperMini** to your PC/Mac via a USB-C data cable. *(If mounted on Carrier PCB `Rev 4.12`, leave `JP_D1` open so external 5V never back-feeds into your computer.)*
 2. **Choose Channel**: Visit `https://revelrob.github.io/NHLGoalLight/flasher/` in **Google Chrome**, **Microsoft Edge**, **Brave**, or **Opera** (Web Serial requires HTTPS or `localhost`), and pick either:
-   - **🛡️ Stable (`manifest-stable.json` — `v1.1.0.6`)** *(recommended for tested daily operation)*
-   - **🧪 Beta / Pre-release (`manifest-beta.json` — `v1.1.0.34-beta`)** *(latest display, sync, LED, and `1.9 MB` Dual-OTA features)*
+   - **🛡️ Stable (`manifest-stable.json` - `v1.1.0.6`)** *(recommended for tested daily operation)*
+   - **🧪 Beta / Pre-release (`manifest-beta.json` - `v1.1.0.34-beta`)** *(latest display, sync, LED, and `1.9 MB` Dual-OTA features)*
 3. **1-Click Install**: Click **Install**, choose the ESP32-S3 serial port (`USB JTAG/serial debug unit`), and wait for write to reach 100%. *(If upgrading from an older `1.25 MB` partition firmware to unlock the `1.9 MB` `min_spiffs` Dual-OTA layout, leave **"Erase device"** unchecked to preserve your Wi-Fi credentials and settings stored in NVS at `0x9000`.)*
-4. **Configure Wi-Fi Over USB (Improv Wi-Fi Serial)**: Right after flashing finishes, `esp-web-tools` detects **`ImprovSerial.h`** on `115200` baud and prompts you to enter your home Wi-Fi SSID and password over USB — then displays a direct **Visit Device** link to open the Web Portal immediately (SoftAP `NHL-Goal-Light-Setup` remains available as a backup if skipped).
+4. **Configure Wi-Fi Over USB (Improv Wi-Fi Serial)**: Right after flashing finishes, `esp-web-tools` detects **`ImprovSerial.h`** on `115200` baud and prompts you to enter your home Wi-Fi SSID and password over USB - then displays a direct **Visit Device** link to open the Web Portal immediately (SoftAP `NHL-Goal-Light-Setup` remains available as a backup if skipped).
 
 ### Manifest Layout (`manifest-stable.json` & `manifest-beta.json`)
 
@@ -45,9 +45,9 @@ Binary artifacts live in `docs/builds/` and `web_flasher/builds/`:
 - `bootloader.bin` (`0x0000`)
 - `partitions.bin` (`0x8000`)
 - `boot_app0.bin` (`0xE000`)
-- `firmware.bin` (`0x10000` — latest Beta app binary, also used for manual Web OTA uploads)
-- `builds/stable/firmware.bin` (`0x10000` — Stable app binary referenced by `manifest-stable.json`)
-- `merged.bin` (`0x0000` — single-file factory image for CLI/desktop flashers; **do not upload `merged.bin` via Web OTA**)
+- `firmware.bin` (`0x10000` - latest Beta app binary, also used for manual Web OTA uploads)
+- `builds/stable/firmware.bin` (`0x10000` - Stable app binary referenced by `manifest-stable.json`)
+- `merged.bin` (`0x0000` - single-file factory image for CLI/desktop flashers; **do not upload `merged.bin` via Web OTA**)
 
 > [!NOTE]
 > **GitHub Actions Automation (`.github/workflows/release.yml`)**: Pushing a `v*` release tag compiles `NHL_Goal_Light.ino` in CI, attaches `firmware.bin` + `merged.bin` to the GitHub Release, and updates the Web Flasher manifests automatically.

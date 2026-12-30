@@ -50,8 +50,8 @@ GET https://api-web.nhle.com/v1/gamecenter/{gameId}/landing?_={millis}
 ---
 
 ### D. Reference Endpoints (`/boxscore` & `/score/now`)
-- `GET /v1/score/now` — League-wide daily scoreboard (~15–35 KB).
-- `GET /v1/gamecenter/{gameId}/boxscore` — Compact alternative to `/play-by-play` where `homeTeam`/`awayTeam`/`clock` precede `"playerByGameStats"`.
+- `GET /v1/score/now` - League-wide daily scoreboard (~15–35 KB).
+- `GET /v1/gamecenter/{gameId}/boxscore` - Compact alternative to `/play-by-play` where `homeTeam`/`awayTeam`/`clock` precede `"playerByGameStats"`.
 
 ---
 

@@ -1,4 +1,4 @@
-# Hardware Specifications — V3 Carrier PCB `Rev 4.12` & Enclosure
+# Hardware Specifications - V3 Carrier PCB `Rev 4.12` & Enclosure
 
 This document defines the V3 hardware Bill of Materials (BOM), locked `ESP32-S3 SuperMini` pinout (matching [Config.h](NHL_Goal_Light/Config.h) and Carrier PCB `Rev 4.12`), power architecture, speaker options, and V3 3D-printed enclosure summary.
 
@@ -41,16 +41,16 @@ For complete PCB fabrication/soldering instructions and 3D print plates, see:
 ## 2. Microcontroller: ESP32-S3 SuperMini
 
 The **ESP32-S3 SuperMini** (`S3FH4R2`) is the primary V3 controller:
-- **Form Factor**: `22.5 × 18.0 mm`, `2×9` headers. On Carrier PCB `Rev 4.12`, `U1` mounts **components/USB-C/BOOT/RESET facing UP (`+Z`)** with USB-C pointing Rear (`-Y`) behind `02_V3`'s hidden `40.0 mm` collar service window.
+- **Form Factor**: `22.5 × 18.0 mm`, `2×9` headers. On Carrier PCB `Rev 4.14` (`Tier 1 THT` and `Tier 2B PCBA`), `U1` mounts **components/USB-C/BOOT/RESET facing UP (`+Z`)** with USB-C pointing Rear (`-Y`) behind `02_V3`'s hidden `40.0 mm` collar service window.
 - **CPU**: Dual-core Xtensa LX7 @ up to 240 MHz (`Core 0` runs `AudioEngine`, `nhlPollTask`, and the 6h GitHub OTA release check; `Core 1` runs `loop()`, `WebServer`, `ImprovSerial`, `LedEngine` + WLED UDP, and `DisplayEngine`).
 - **Flash / Partition**: `4MB` Flash (`dio`, `40m` in `flash_device.sh`), USB CDC on boot enabled.
-- **Onboard Peripherals**: Blue status LED on `GPIO 8` (active LOW, NC on PCB) and `BOOT` button on `GPIO 0` (also acts as a backup test/AP-reset button in firmware).
+- **Onboard Peripherals**: Blue status LED on `GPIO 8` (active LOW; also wired as `LCD_PWR_EN` on Carrier PCB `Rev 4.14`) and `BOOT` button on `GPIO 0` (also acts as a backup test/AP-reset button in firmware).
 
 ---
 
-## 3. Locked `Rev 4.12` / `Config.h` Pinout (`ESP32-S3 SuperMini`)
+## 3. Locked `Rev 4.14` / `Config.h` Pinout (`ESP32-S3 SuperMini`)
 
-Every GPIO below matches [Config.h](NHL_Goal_Light/Config.h) lines 11–33 and Carrier PCB `Rev 4.12` **1-to-1**:
+Every GPIO below matches [Config.h](NHL_Goal_Light/Config.h) lines 11–33 and Carrier PCB `Rev 4.14` (`Tier 1 THT` and `Tier 2B PCBA`) **1-to-1**:
 
 | Peripheral | Signal | GPIO | Carrier PCB Destination / Notes |
 | :--- | :--- | :---: | :--- |
@@ -58,41 +58,41 @@ Every GPIO below matches [Config.h](NHL_Goal_Light/Config.h) lines 11–33 and C
 | **MAX98357A I2S Amp** | `LRC` (`WS`) | `GPIO 2` | `U2` Pin 7 (`LRC`) |
 | **MAX98357A I2S Amp** | `DIN` | `GPIO 3` | `U2` Pin 5 (`DIN`) |
 | **WS2812B NeoPixels** | `DATA` (`DIN`) | `GPIO 4` | Through `330 Ω` `R1` (optional bypass `JP_R1`) $\rightarrow$ `J_LED` Pin 2 (`DATA`) |
-| **GC9A01 Round LCD** | `RST` | `GPIO 5` | `J_LCD` Pin 7 (`RST`) |
+| **GC9A01 Round LCD** | `RST` | `GPIO 5` | `J_LCD` Pin 7 (`RST`, `Y = +15.50 mm` clearing speaker wires) |
 | **GC9A01 Round LCD** | `DC` | `GPIO 6` | `J_LCD` Pin 5 (`DC`) |
 | **GC9A01 Round LCD** | `CS` | `GPIO 7` | `J_LCD` Pin 6 (`CS`) |
-| **Onboard Status LED** | `PIN_STATUS_LED` | `GPIO 8` | Onboard blue LED (active LOW; NC on Carrier PCB) |
+| **LCD Power / Status LED** | `PIN_STATUS_LED` / `LCD_PWR_EN` | `GPIO 8` | High-side `LCD_VCC` switch (`Q1` `2N4403` via `1 kΩ` `R_LCD_B` on Tier 1; `AO3401A` Gate on Tier 2B; `10 kΩ` `R_LCD_PU` to `+3V3`; active `LOW` = **ON**, `HIGH` = **OFF**; shared w/ onboard blue LED) |
 | **Goal / Test Button** | `PIN_BUTTON` | `GPIO 9` | `J_BTN` Pin 1 + onboard `SW1` (`INPUT_PULLUP` to `GND`; `GPIO 0` `BOOT` also monitored) |
 | **Mini MicroSD SPI** | `CS` | `GPIO 10` | `U3` Pin 5 (`CS`) |
 | **Shared SPI Bus** | `MOSI` (`SDA`) | `GPIO 11` | `U3` Pin 4 (`MOSI`) + `J_LCD` Pin 4 (`SDA`) |
 | **Shared SPI Bus** | `SCK` (`SCL`) | `GPIO 12` | `U3` Pin 3 (`CLK`) + `J_LCD` Pin 3 (`SCL`) |
 | **Mini MicroSD SPI** | `MISO` | `GPIO 13` | `U3` Pin 2 (`MISO`) |
-| **Power Rails** | `+5V_SYS`, `+3V3`, `GND` | — | `+5V_EXT` (`J_PWR` / `J_PWR_TB`) $\rightarrow$ `D1` (`DO-201AD`) $\rightarrow$ `+5V_SYS`; `U1` LDO supplies `+3V3` |
+| **Power Rails** | `+5V_SYS`, `+3V3`, `GND` | - | `+5V_EXT` (`J_PWR` / `J_PWR_TB`) $\rightarrow$ `D1` (`DO-201AD`) $\rightarrow$ `+5V_SYS`; `U1` LDO supplies `+3V3` |
 
 *(Alternative board profiles for Seeed XIAO ESP32-C3 and ESP32-WROOM-32 exist in `Config.h` and [WIRING_GUIDE.md](WIRING_GUIDE.md) for DIY non-PCB builds.)*
 
 ---
 
-## 4. Power Architecture & Electrical Protection (`Rev 4.12`)
+## 4. Power Architecture & Electrical Protection (`Rev 4.14`)
 
 ```text
-  J_PWR / J_PWR_TB (+5V_EXT) ──► [ D1: SB540/1N5822/SB240 ] ──► +5V_SYS (≈ 4.6V)
+  J_PWR / J_PWR_TB (+5V_EXT) ──► [ D1: SB540/SS54/1N5822 ] ──► +5V_SYS (≈ 4.6V)
                                         (JP_D1 open)              │
                                                                   ├──► U1 ESP32-S3 5V Pin ──► Onboard 3.3V LDO ──► +3V3 Bus
-                                                                  │                                                  ├── C2 (47 µF)
+                                                                  │                                                  ├── C2 (47 µF / 2×22 µF)
                                                                   │                                                  ├── U3 Mini MicroSD (3V3)
-                                                                  │                                                  └── J_LCD (VCC 3V3)
+                                                                  │                                                  └── Q1 (G8/LCD_PWR_EN) ──► J_LCD VCC + C3
                                                                   ├──► C1 (1000 µF bulk buffer)
                                                                   ├──► U2 MAX98357A VIN
                                                                   └──► J_LED & J_LED_PWR +5V (WS2812B Ring + Tower)
 ```
 
 ### Key Electrical Protections & Jumpers
-1. **Back-Feed Isolation (`D1` `DO-201AD` + `JP_D1`)**: Keep `D1` (`SB540` `5A`, `1N5822`/`SB340` `3A`, or `SB240` `2A`) installed and `JP_D1` **open**. `D1` blocks external 5V at `J_PWR`/`J_PWR_TB` from back-feeding into a PC over USB-C during flashing, and its `~0.4 V` drop brings `+5V_SYS` to `~4.6 V`, giving `3.3 V` `GPIO 4` data cleaner logic-high margin for `WS2812B` LEDs.
+1. **Back-Feed Isolation (`D1` + `JP_D1`)**: Keep `D1` (`Tier 1`: `SB540` `5A`, `1N5822`/`SB340` `3A`, or `SB240` `2A`; `Tier 2B`: `SS54` `5A` SMA) installed and `JP_D1` **open**. `D1` blocks external 5V at `J_PWR`/`J_PWR_TB` from back-feeding into a PC over USB-C during flashing, and its `~0.4 V` drop brings `+5V_SYS` to `~4.6 V`, giving `3.3 V` `GPIO 4` data cleaner logic-high margin for `WS2812B` LEDs.
 2. **Data Ringing Protection (`R1` `330 Ω` + `JP_R1`)**: Placed in series on `GPIO 4` $\rightarrow$ `J_LED DATA`. Leave `JP_R1` open unless your LED ring/strip already includes an inline resistor.
-3. **Dual-Rail Decoupling (`C1` + `C2`)**: `C1` (`1000 µF`) stabilizes `+5V_SYS` during peak LED + speaker bursts (`~1.5–3 A`); `C2` (`47 µF`) stabilizes `+3V3` for Wi-Fi TX bursts, `GC9A01`, and MicroSD reads.
+3. **Dual-Rail Decoupling (`C1` + `C2` + `C3`)**: `C1` (`1000 µF`) stabilizes `+5V_SYS` during peak LED + speaker bursts; `C2` (`47 µF` THT or `2× 22 µF` `0805`) stabilizes `+3V3` for Wi-Fi TX bursts & MicroSD; `C3` (`100 nF`) decouples switched `LCD_VCC` at `J_LCD` Pin 1.
 4. **Amp Gain Selection (`JP_GAIN`)**: Leave open for **`+9 dB`** default; bridge center `GAIN` to `6dB` (`+5V_SYS`) or `12dB` (`GND`) via a `1×3` pin header and `2.54 mm` shunt cap.
-5. **Dual 5V Power Feed (`J_PWR` vs `J_PWR_TB`)**: Use either the `2.54 mm` `J_PWR` header **or** the `5.08 mm` `KF301` `J_PWR_TB` screw terminal (recommended for thicker barrel-jack wires), not both simultaneously. `J_LED_PWR` (`1×3`: `5V, NC, GND`) provides optional far-end 5V power injection for long LED runs.
+5. **Dual 5V Power Feed (`J_PWR` vs `J_PWR_TB`) & Power Supply Sizing**: Use either `J_PWR` **or** the `5.08 mm` `KF301` `J_PWR_TB` screw terminal (recommended for thicker barrel-jack wires), not both simultaneously. Use **`5 V / 4 A–5 A` Barrel Jack (`26C`)** for uncapped Ring + Tower full-white brightness (`~3.8–4.4 A`), or **`5 V / 3 A` USB-C** (`26E` planned panel mount) for Ring-only builds (`≤ 24` LEDs) / future current-limited Tower firmware. `J_LED_PWR` (`1×3`: `5V, NC, GND`) provides optional far-end 5V power injection for long LED runs.
 
 ---
 
@@ -116,7 +116,7 @@ Feed the 2 speaker leads upward through the PCB's `Ø 5.0 mm` pass-through hole 
 ## 6. V3 3D-Printed Enclosure Summary
 
 The V3 mechanical design (`CAD_V3/` and `MakerWorld/`) uses a **2-piece Lift-Off Servicing Base** with 100% support-free `.3mf` plates (`Plate_01`–`Plate_09`):
-- **Stationary Pedestal (`02_V3` Box or Oval)**: Houses the speaker, Carrier PCB `Rev 4.12` (`4× M3` stepped standoffs), centered `-90°` modular power insert (`26A` blank, `26B` USB pigtail, `26C` 8 mm DC barrel jack), and left `-115°` modular button insert (`25_V3_DS316_Button_Insert` or `24` blank). A hidden `40.0 mm` rear collar window gives direct access to ESP32-S3 USB-C (`BOOT`/`RESET`) and the MicroSD card slot inside a `1.8 mm` seam-hiding waist collar.
+- **Stationary Pedestal (`02_V3` Box or Oval)**: Houses the speaker, Carrier PCB `Rev 4.14` (`4× M3` stepped standoffs), centered `-90°` modular power insert (`26A` blank, `26B` USB pigtail, `26C` 8 mm DC barrel jack, `26D` USB-C slotted grommet), and left `-115°` modular button insert (`25_V3_DS316_Button_Insert` or `24` blank). A hidden `40.0 mm` rear collar window gives direct access to ESP32-S3 USB-C (`BOOT`/`RESET`) and the MicroSD card slot inside a `1.8 mm` seam-hiding waist collar.
 - **Lift-Off Upper Beacon (`01_V3`)**: Twists `-16°` CCW to lift off for bench servicing, leaving only two plug-in cables (`J_LCD` `1×7`, `J_LED` `1×3`) to disconnect.
 - **Front Port**: Accepts either an unmodified 7-pin `GC9A01` 1.28" round LCD (`22_GC9A01_Rear_Retainer_Clip`) or snap-in medallions (`19_Blank`, `19B_Hockey_Lower_Puck`, `19C_Hockey_Center_Puck`).
 - **LEDs, Dome & Cage**: `10_LED_Deck` + `11_LED_Strip_Rod_Tower` bayonet-lock inside `01_V3`; Dome (`03` Fresnel or `04` Smooth) and Cage (`05`–`09` with `09` top keeper sandwich-clamp) twist-lock clockwise onto `01_V3`.

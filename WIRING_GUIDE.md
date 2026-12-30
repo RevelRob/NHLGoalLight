@@ -1,4 +1,4 @@
-# NHL Goal Light — Hardware Wiring Guide & Schematic
+# NHL Goal Light - Hardware Wiring Guide & Schematic
 
 This guide covers both the **recommended V3 Carrier PCB (`Rev 4.12`) plug-in wiring** and the **DIY hand-wired / Y-splice alternative** for connecting compatible ESP32 boards to the **MAX98357A I2S Amplifier**, **3W Speaker**, **Mini MicroSD SPI Reader**, **GC9A01 1.28" Round Display**, **WS2812B LEDs**, and **Pushbutton**.
 
@@ -22,13 +22,13 @@ This guide covers both the **recommended V3 Carrier PCB (`Rev 4.12`) plug-in wir
 When building with the custom **`Rev 4.12` Carrier PCB** (`Ø 78.0 × 73.0 mm`), all power buses, shared SPI traces (`SCK`/`MOSI`), `330 Ω` LED resistor (`R1`), `DO-201AD` protection diode (`D1`), and filter caps (`C1`/`C2`) are routed on the PCB:
 
 1. **Socketed Modules (Top `+Z` Female Headers)**:
-   - **`U1` (`2×9`) — ESP32-S3 SuperMini**: Insert **components, USB-C, BOOT, and RESET facing UP (`+Z`)** with USB-C pointing Rear (`-Y`) toward `02_V3`'s hidden `40.0 mm` service window. *(PCB `U1` silkscreen is rotated `180°` to read upright alongside the board.)*
-   - **`U2` (`1×7`) — MAX98357A I2S Amp**: Components facing UP (`+Z`), green speaker terminal facing Right (`+X`). `JP_GAIN` defaults to **`+9 dB`** open (or install a `1×3` header + `2.54 mm` jumper cap for `+6 dB` to `+5V_SYS` or `+12 dB` to `GND`).
-   - **`U3` (`1×6`) — Mini MicroSD SPI Reader**: **Strictly 3.3V-direct modules only (no `AMS1117` regulator)**, card slot facing Rear (`-Y`), pins L→R: `GND, MISO (G13), CLK (G12), MOSI (G11), CS (G10), 3V3`.
+   - **`U1` (`2×9`) - ESP32-S3 SuperMini**: Insert **components, USB-C, BOOT, and RESET facing UP (`+Z`)** with USB-C pointing Rear (`-Y`) toward `02_V3`'s hidden `40.0 mm` service window. *(PCB `U1` silkscreen is rotated `180°` to read upright alongside the board.)*
+   - **`U2` (`1×7`) - MAX98357A I2S Amp**: Components facing UP (`+Z`), green speaker terminal facing Right (`+X`). `JP_GAIN` defaults to **`+9 dB`** open (or install a `1×3` header + `2.54 mm` jumper cap for `+6 dB` to `+5V_SYS` or `+12 dB` to `GND`).
+   - **`U3` (`1×6`) - Mini MicroSD SPI Reader**: **Strictly 3.3V-direct modules only (no `AMS1117` regulator)**, card slot facing Rear (`-Y`), pins L→R: `GND, MISO (G13), CLK (G12), MOSI (G11), CS (G10), 3V3`.
 2. **Passives & Onboard Test Switch**:
    - **`D1` (`DO-201AD` `15.24 mm` span, `1.45 mm` drills)**: Fits **`SB540` (`5 A`)**, **`1N5822` / `SB340` (`3 A`)**, or `SB240` (`2 A`). Match silver cathode stripe to Pin 2 `K` and leave **`JP_D1` open** so external `5V` never back-feeds into PC USB-C.
    - **`R1` (`330 Ω`)**: In series between `GPIO 4` and `J_LED DATA`. Leave **`JP_R1` open** unless your LED strip already includes an inline resistor.
-   - **`C1` (`1000 µF`, `Ø 10.2 mm` keepout) & `C2` (`47 µF`)**: Both share the same polarity — **long `+` leg into the top square `+` pad**, striped `-` leg into the bottom round `-` pad, pushed flush (`Z_max ≤ 36.6 mm`).
+   - **`C1` (`1000 µF`, `Ø 10.2 mm` keepout) & `C2` (`47 µF`)**: Both share the same polarity - **long `+` leg into the top square `+` pad**, striped `-` leg into the bottom round `-` pad, pushed flush (`Z_max ≤ 36.6 mm`).
    - **`SW1`**: `6×6×5 mm` tactile switch wired in parallel with `J_BTN` (`GPIO 9`).
 3. **Quick-Disconnect Harnesses (`2.54 mm` / `KF2510` / `5.08 mm` `KF301`)**:
    - **`J_PWR` (`1×2`, `2.54 mm`: `5V`, `GND`) or `J_PWR_TB` (`1×2`, `5.08 mm` KF301: `+`, `-`)**: Parallel 5V power inputs connecting to the centered `-90.0°` rear power insert (`26B` USB pigtail or `26C` `8 mm` DC barrel jack). Use **one** power connector (not both simultaneously) and verify `+5V` polarity.
@@ -88,9 +88,9 @@ If you are hand-wiring without the V3 Carrier PCB, choose the column matching yo
 | **GC9A01 `GND`** | `GND` | `GND` | `GND` | `GND` | Common Ground |
 | **GC9A01 `SCL` (`SCK`)** | `GPIO 12` *(Shared)* | `GPIO 12` *(Shared)* | `D9` *(Shared)* | `GPIO 18` *(Shared)* | **Y-splice with MicroSD `SCK`** |
 | **GC9A01 `SDA` (`MOSI`)**| `GPIO 11` *(Shared)* | `GPIO 11` *(Shared)* | `D10` *(Shared)* | `GPIO 23` *(Shared)* | **Y-splice with MicroSD `MOSI`** |
-| **GC9A01 `CS`** | `GPIO 7` | `GPIO 7` | — | — | Dedicated Display Chip Select *(Active in `DisplayEngine.h`)* |
-| **GC9A01 `DC`** | `GPIO 6` | `GPIO 6` | — | — | Display Data / Command *(Active in `DisplayEngine.h`)* |
-| **GC9A01 `RST`** | `GPIO 5` | `GPIO 5` | — | — | Display Hardware Reset *(Active in `DisplayEngine.h`)* |
+| **GC9A01 `CS`** | `GPIO 7` | `GPIO 7` | - | - | Dedicated Display Chip Select *(Active in `DisplayEngine.h`)* |
+| **GC9A01 `DC`** | `GPIO 6` | `GPIO 6` | - | - | Display Data / Command *(Active in `DisplayEngine.h`)* |
+| **GC9A01 `RST`** | `GPIO 5` | `GPIO 5` | - | - | Display Hardware Reset *(Active in `DisplayEngine.h`)* |
 | **WS2812B LED `DIN`** | `GPIO 4` *(via 330Ω)* | `GPIO 4` *(via 330Ω)* | `D3` (`GPIO 5`, *via 330Ω*) | `GPIO 27` *(see note!)* | `330Ω` resistor in series on `DIN` |
 | **WS2812B LED `5V` / `GND`**| `5V` / `GND` | `5V` / `GND` | `5V` / `GND` | `VIN` (`5V`) / `GND` | `1000µF` cap across `5V` & `GND` |
 | **Goal / Test Button** | `GPIO 9` to `GND` | `GPIO 9` to `GND` | `D4` (`GPIO 6`) | `GPIO 4` | Active-low (`INPUT_PULLUP`) |
@@ -99,22 +99,22 @@ If you are hand-wiring without the V3 Carrier PCB, choose the column matching yo
 
 ## 5. DIY Hand-Wired Step-by-Step Guide (If Not Using the Carrier PCB)
 
-### Step 1 — Power & Common Ground Bus (`5V`, `3.3V`, `GND`)
+### Step 1 - Power & Common Ground Bus (`5V`, `3.3V`, `GND`)
 1. **Main `+5V` Bus**: Feed `5V 2A–3A` (ideally through an `SB240` Schottky diode if also plugging in USB-C) to ESP32 `5V`/`VIN`, MAX98357A `VIN`, WS2812B `+5V`, and Standard MicroSD `VCC` *(only if it has an onboard `AMS1117`)*.
 2. **Main `GND` Bus**: Tie `GND` across ESP32, MAX98357A, MicroSD, GC9A01, WS2812B, and one leg of the Pushbutton.
 3. **Capacitors**: Place a `1000 µF` electrolytic across `+5V` / `GND` near the LED feed, and optionally `47 µF` across `+3V3` / `GND`.
 4. **Main `+3.3V` Logic Bus**: Run `3V3` from the ESP32 to GC9A01 `VCC` and 3.3V-only Mini MicroSD `VCC`.
 
-### Step 2 — MAX98357A I2S Amplifier & 3W Speaker
+### Step 2 - MAX98357A I2S Amplifier & 3W Speaker
 - Wire `BCLK` (`GPIO 1`), `LRC` (`GPIO 2`), and `DIN` (`GPIO 3`) on ESP32-S3, leave `GAIN` and `SD` unconnected (`+9 dB` mono downmix), and wire the speaker red/black leads directly to `SPK+` / `SPK-` (never to `GND`).
 
-### Step 3 — Shared SPI Bus Y-Splice (`SCK` & `MOSI`)
+### Step 3 - Shared SPI Bus Y-Splice (`SCK` & `MOSI`)
 If hand-wiring **both** a MicroSD reader and a GC9A01 display without the Carrier PCB, build two short 3-way Y-harnesses:
 1. Splice `SCK` (`GPIO 12` on S3) $\rightarrow$ MicroSD `SCK` and GC9A01 `SCL`.
 2. Splice `MOSI` (`GPIO 11` on S3) $\rightarrow$ MicroSD `MOSI` and GC9A01 `SDA`.
 3. Keep Chip Select lines dedicated (`SD CS = GPIO 10`, `LCD CS = GPIO 7`).
 
-### Step 4 — WS2812B LEDs & Tactile Pushbutton
+### Step 4 - WS2812B LEDs & Tactile Pushbutton
 - Connect LED `DIN` through a `330 Ω` (or `470 Ω`) series resistor to `GPIO 4` (chain `DOUT` of the 24-LED ring to `DIN` of the vertical tower strip).
 - Connect `DS-316` pushbutton between `GPIO 9` and `GND` (`INPUT_PULLUP`). On the ESP32-S3 SuperMini, the onboard `BOOT` button (`GPIO 0`) also works as a backup button in firmware.
 
@@ -123,8 +123,8 @@ If hand-wiring **both** a MicroSD reader and a GC9A01 display without the Carrie
 ## 6. Important Electrical Notes & Gotchas
 
 1. **Check Your MicroSD Board's Voltage Before Applying `5V`**:
-   - **V3 Compact Mini MicroSD (`U3`, `1×6`)**: Has **no** voltage regulator — wire `VCC` strictly to **`3V3`**, or you will destroy the SD card!
-   - **Standard 6-pin MicroSD module**: Has a 3-leg `AMS1117-3.3` regulator — wire `VCC` to **`5V`**.
+   - **V3 Compact Mini MicroSD (`U3`, `1×6`)**: Has **no** voltage regulator - wire `VCC` strictly to **`3V3`**, or you will destroy the SD card!
+   - **Standard 6-pin MicroSD module**: Has a 3-leg `AMS1117-3.3` regulator - wire `VCC` to **`5V`**.
 2. **GC9A01 Is Strictly `3.3V` Logic & Power**:
    - Standard 7-pin round GC9A01 breakouts (`VCC, GND, SCL, SDA, DC, CS, RST`) require **`3V3`** and have no separate `BLK` backlight wire (`DisplayEngine.h` dims pixels in RGB565 and sleeps the panel via `DISPOFF + SLPIN`).
    - If your `GC9A01` panel renders mirrored text, toggle **Mirror Display** (`display_mirror`) in **System** or **`#tab-dev`**.

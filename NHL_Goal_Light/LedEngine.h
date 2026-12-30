@@ -177,7 +177,7 @@ private:
 
     uint16_t outIdx = 0;
 
-    // 1. Ring pixels
+    // Ring pixels
     if (hasRing && rCount > 0) {
       uint16_t rOff = c.led_ring_offset % rCount;
       for (uint16_t k = 0; k < rCount && outIdx < MAX_TOTAL_LEDS; k++) {
@@ -194,7 +194,7 @@ private:
       }
     }
 
-    // 2. Four parallel vertical strips (45°, 135°, 225°, 315° with arbitrary order & per-strip direction)
+    // Four parallel vertical strips (45°, 135°, 225°, 315° with arbitrary order & per-strip direction)
     if (hasStrips4 && tCount > 0) {
       static constexpr float STRIP_ANGLES[4] = { 0.125f, 0.375f, 0.625f, 0.875f };
       uint16_t cols = 4;
@@ -219,7 +219,7 @@ private:
       }
     }
 
-    // 3. Center rod upward spiral (Part 11)
+    // Center rod upward spiral (Part 11)
     if (hasSpiral && tCount > 0) {
       float turns = (float)c.spiral_turns;
       float offsetAngle = (float)c.led_strip_offset * 0.25f;
@@ -903,10 +903,14 @@ private:
       // Symmetric Smooth: pure cosine crossfade around all 4 corners
       leadW = isTower4 ? 0.34f : 0.22f;
       trailW = leadW;
-    } else {
+    } else if (prof == 2) {
       // Sharp Tail: punchy leading edge + long trailing fade-off
       leadW = isTower4 ? 0.08f : 0.06f;
       trailW = isTower4 ? 0.46f : 0.34f;
+    } else {
+      // Arena Reflector: tight parabolic beam with high-contrast drop-off
+      leadW = isTower4 ? 0.14f : 0.09f;
+      trailW = isTower4 ? 0.28f : 0.22f;
     }
 
     if (dual) {
@@ -929,11 +933,11 @@ private:
       }
     }
     if (v <= 0.0f) return 0.0f;
-    float gammaExp = (prof == 2) ? 2.6f : 2.4f;
+    float gammaExp = (prof == 3) ? 2.8f : ((prof == 2) ? 2.6f : 2.4f);
     return powf(v, gammaExp);
   }
 
-  // 1. Rotating Halogen Beacon: ~71 FPS gamma-corrected overlapping reflector beam
+  // Rotating Halogen Beacon: ~71 FPS gamma-corrected overlapping reflector beam
   void renderRotatingBeacon(unsigned long now) {
     if (now - lastFrameTime < 14) return; // ~71 FPS ultra-smooth sweep
     lastFrameTime = now;
@@ -942,7 +946,7 @@ private:
     bool dual = (testBeaconDualOverride >= 0) ? (testBeaconDualOverride != 0) : beaconDual;
     float beamAngle = wrap01(getScaledMs(now, SPD_GOAL_BEACON) / 840.0f);
     bool tower4Layout = (layout == LED_LAYOUT_STRIPS4 || layout == LED_LAYOUT_RING_STRIPS4);
-    float floorGlow = (prof == 2) ? 0.0f : 0.035f;
+    float floorGlow = (prof == 2 || prof == 3) ? 0.0f : 0.035f;
 
     for (uint16_t i = 0; i < numLeds; i++) {
       bool isTower4 = (coords[i].zone == 1) && tower4Layout;
@@ -954,11 +958,11 @@ private:
 
       float total = floorGlow + b * (1.0f - floorGlow);
       if (total > 1.0f) total = 1.0f;
-      float hotK = powf(b, 5.0f);
+      float hotK = powf(b, (prof == 3) ? 3.8f : 5.0f);
       // Warm crimson-amber filament core in Classic Red mode so red never washes to pink
-      uint8_t hotR = (uint8_t)(hotK * (useClassicRed() ? 55.0f : 95.0f));
-      uint8_t hotG = (uint8_t)(hotK * (useClassicRed() ? 35.0f : 95.0f));
-      uint8_t hotB = (uint8_t)(hotK * (useClassicRed() ?  6.0f : 95.0f));
+      uint8_t hotR = (uint8_t)(hotK * (useClassicRed() ? (prof == 3 ? 75.0f : 55.0f) : 95.0f));
+      uint8_t hotG = (uint8_t)(hotK * (useClassicRed() ? (prof == 3 ? 42.0f : 35.0f) : 95.0f));
+      uint8_t hotB = (uint8_t)(hotK * (useClassicRed() ? (prof == 3 ?  8.0f :  6.0f) : 95.0f));
 
       uint8_t r = qadd8((uint8_t)(goalR() * total), hotR);
       uint8_t g = qadd8((uint8_t)(goalG() * total), hotG);
@@ -969,7 +973,7 @@ private:
     strip.show();
   }
 
-  // 2. High-Speed Arena Strobe (~71 FPS)
+  // High-Speed Arena Strobe (~71 FPS)
   void renderArenaStrobe(unsigned long now) {
     if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
@@ -998,7 +1002,7 @@ private:
     strip.show();
   }
 
-  // 3. Team Colour Breathe (Celebration, ~71 FPS perceptual gamma)
+  // Team Colour Breathe (Celebration, ~71 FPS perceptual gamma)
   void renderCelebrationBreathe(unsigned long now) {
     if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
@@ -1017,7 +1021,7 @@ private:
     strip.show();
   }
 
-  // 4. Dual Siren Flasher (~71 FPS)
+  // Dual Siren Flasher (~71 FPS)
   void renderDualSiren(unsigned long now) {
     if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
@@ -1041,7 +1045,7 @@ private:
     strip.show();
   }
 
-  // 5. Heartbeat Pulse (~71 FPS gamma-corrected)
+  // Heartbeat Pulse (~71 FPS gamma-corrected)
   void renderHeartbeat(unsigned long now) {
     if (now - lastFrameTime < 14) return;
     lastFrameTime = now;
@@ -1064,7 +1068,7 @@ private:
     strip.show();
   }
 
-  // 6. WLED-Inspired Theater Chase Marquee (~71 FPS)
+  // WLED-Inspired Theater Chase Marquee (~71 FPS)
   void renderChase(unsigned long now) {
     if (now - lastFrameTime < 14) return;
     lastFrameTime = now;

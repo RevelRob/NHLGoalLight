@@ -10,15 +10,26 @@
 
   <style>
     :root {
-      --bg: #0d1117;
-      --card: #161b22;
-      --border: #30363d;
-      --accent: #e63946;
-      --accent-glow: rgba(230, 57, 70, 0.35);
-      --text: #f0f6fc;
-      --muted: #8b949e;
-      --success: #2ea043;
-      --warning: #d29922;
+      --bg: #090d12;
+      --surface: #121821;
+      --surface-recessed: #0c1118;
+      --control-bg: #1b2432;
+      --control-hover: #243044;
+      --control-active: #151d29;
+      --border-control: #62738a;
+      --divider: rgba(160, 177, 198, 0.22);
+      --text: #f2f5f9;
+      --text-muted: #a0b1c6;
+      --accent: #c81d2d;
+      --accent-hover: #b11826;
+      --accent-active: #961420;
+      --accent-text: #ff6b78;
+      --info: #7cc4ff;
+      --success-text: #5ee18a;
+      --success-border: #2ea043;
+      --warn-text: #fbbf24;
+      --warn-border: #d29922;
+      --focus-ring: #7cc4ff;
     }
     * { box-sizing: border-box; }
     body {
@@ -32,238 +43,274 @@
       min-height: 100vh;
       margin: 0;
       padding: 24px 16px;
-      text-align: center;
+    }
+    a[href], button { cursor: pointer; }
+    a:focus-visible, button:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+    .page-shell {
+      max-width: 540px;
+      width: 100%;
     }
     .top-nav {
-      max-width: 520px;
-      width: 100%;
-      text-align: left;
       margin-bottom: 14px;
     }
     .top-nav a {
-      color: #58a6ff;
+      color: var(--info);
       text-decoration: none;
-      font-size: 0.88rem;
+      font-size: 0.9rem;
       font-weight: 600;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      min-height: 44px;
+      padding: 8px 4px;
     }
     .top-nav a:hover { text-decoration: underline; }
     .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 36px 28px;
-      max-width: 520px;
+      background: var(--surface);
+      border: 1px solid var(--border-control);
+      border-radius: 16px;
+      padding: 32px 26px;
       width: 100%;
-      box-shadow: 0 16px 40px rgba(0,0,0,0.6);
-    }
-    .badge {
-      display: inline-block;
-      font-size: 0.8rem;
-      font-weight: 700;
-      padding: 5px 12px;
-      border-radius: 20px;
-      background: rgba(230, 57, 70, 0.15);
-      color: var(--accent);
-      margin-bottom: 14px;
-      border: 1px solid rgba(230, 57, 70, 0.3);
-      letter-spacing: 0.5px;
+      text-align: center;
     }
     h1 {
       margin: 0 0 10px;
-      font-size: 1.85rem;
-      letter-spacing: -0.5px;
+      font-size: 1.8rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
     }
-    p {
-      color: var(--muted);
-      line-height: 1.6;
+    p.lead {
+      color: var(--text-muted);
+      line-height: 1.55;
       font-size: 0.95rem;
-      margin-bottom: 22px;
+      margin: 0 0 22px;
     }
     .steps {
       text-align: left;
-      background: rgba(255,255,255,0.02);
-      border: 1px solid var(--border);
+      background: var(--surface-recessed);
+      border: 1px solid var(--divider);
       border-radius: 12px;
       padding: 16px 20px;
-      margin-bottom: 22px;
-      font-size: 0.88rem;
+      margin-bottom: 20px;
+      font-size: 0.9rem;
     }
     .steps ol { margin: 0; padding-left: 20px; }
-    .steps li { margin-bottom: 8px; color: #c9d1d9; }
+    .steps li { margin-bottom: 8px; color: var(--text); line-height: 1.45; }
     .steps li:last-child { margin-bottom: 0; }
-    .button-container {
-      margin: 18px 0;
-    }
-    button.flash-btn {
-      padding: 15px 32px;
-      font-size: 1.05rem;
-      font-weight: 700;
-      background: var(--accent);
-      color: white;
-      border: none;
-      border-radius: 12px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      box-shadow: 0 4px 18px var(--accent-glow);
-      display: inline-flex;
+    .status-strip {
+      display: flex;
+      justify-content: space-between;
       align-items: center;
       gap: 8px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--surface-recessed);
+      border: 1px solid var(--divider);
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--success-text);
+      margin-bottom: 12px;
+      font-variant-numeric: tabular-nums;
     }
-    button.flash-btn:hover {
-      opacity: 0.92;
-      transform: translateY(-1px);
-      box-shadow: 0 6px 22px var(--accent-glow);
+    .status-strip.beta {
+      color: var(--accent-text);
     }
-    .callout {
-      text-align: left;
-      background: rgba(210, 153, 34, 0.1);
-      border: 1px solid rgba(210, 153, 34, 0.3);
-      border-radius: 10px;
-      padding: 12px 14px;
-      font-size: 0.8rem;
-      color: #e3b341;
-      line-height: 1.45;
-      margin-top: 18px;
-    }
-    .callout strong { color: #f0f6fc; }
     .channel-picker {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
-      margin: 18px 0 8px;
+      margin: 0 0 10px;
     }
     .channel-btn {
-      background: rgba(255,255,255,0.03);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px 10px;
+      min-height: 60px;
+      background: var(--control-bg);
+      border: 1px solid var(--border-control);
+      border-radius: 10px;
+      padding: 10px 12px;
       color: var(--text);
-      cursor: pointer;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 4px;
-      transition: all 0.2s ease;
+      justify-content: center;
+      gap: 3px;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
     }
-    .channel-btn:hover { background: rgba(255,255,255,0.06); }
+    .channel-btn:hover { background: var(--control-hover); }
+    .channel-btn:active { background: var(--control-active); transform: translateY(1px); }
     .channel-btn.active {
-      border-color: var(--success);
-      background: rgba(46, 160, 67, 0.14);
-      box-shadow: 0 0 0 1px rgba(46, 160, 67, 0.35);
+      border-color: var(--success-border);
+      background: rgba(46, 160, 67, 0.18);
     }
     .channel-btn.beta.active {
-      border-color: var(--accent);
-      background: rgba(230, 57, 70, 0.14);
-      box-shadow: 0 0 0 1px rgba(230, 57, 70, 0.35);
+      border-color: var(--accent-text);
+      background: rgba(200, 29, 45, 0.22);
     }
     .channel-title { font-size: 0.9rem; font-weight: 700; }
-    .channel-ver { font-size: 0.76rem; color: var(--muted); font-weight: 600; }
-    .channel-note { font-size: 0.78rem; color: var(--muted); margin-bottom: 14px; min-height: 18px; }
-    .badge.stable {
-      background: rgba(46, 160, 67, 0.16);
-      color: #7ee787;
-      border-color: rgba(46, 160, 67, 0.38);
+    .channel-ver { font-size: 0.8rem; color: var(--text-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .channel-note {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-bottom: 18px;
+      min-height: 20px;
+      line-height: 1.45;
     }
-    .footer-note {
-      font-size: 0.78rem;
-      color: var(--muted);
-      margin-top: 20px;
+    .channel-note.err { color: var(--warn-text); }
+    .button-container { margin: 16px 0 20px; }
+    button.flash-btn {
+      min-height: 48px;
+      padding: 12px 32px;
+      font-size: 1rem;
+      font-weight: 700;
+      background: var(--accent);
+      color: #fff;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      transition: background-color 0.15s ease, transform 0.08s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    button.flash-btn:hover { background: var(--accent-hover); }
+    button.flash-btn:active { background: var(--accent-active); transform: translateY(1px); }
+    .callout {
+      text-align: left;
+      background: rgba(251, 191, 36, 0.1);
+      border: 1px solid var(--warn-border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.84rem;
+      color: var(--warn-text);
+      line-height: 1.5;
+    }
+    .callout strong { color: var(--text); }
+    .page-footer {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 18px;
+      text-align: center;
+      line-height: 1.5;
+    }
+    @media (max-width: 420px) {
+      .card { padding: 24px 18px; }
+      .channel-picker { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="top-nav">
-    <a href="../index.html">← Back to Project Guide & Assembly Instructions</a>
-  </div>
+  <div class="page-shell">
+    <nav class="top-nav" aria-label="Breadcrumb">
+      <a href="../index.html">Back to Project Guide &amp; Assembly Instructions</a>
+    </nav>
 
-  <div class="card">
-    <div class="badge" id="fwVersionBadge">ESP32-S3 FIRMWARE</div>
-    <h1>⚡ Web Browser Flasher</h1>
-    <p>Install or update your NHL Goal Light firmware directly from your web browser with one click. No terminal, Python, or drivers required.</p>
+    <main class="card">
+      <header>
+        <h1>Web Browser Flasher</h1>
+        <p class="lead">Install or update NHL Goal Light firmware directly from Google Chrome or Microsoft Edge. No terminal, Python, or drivers required.</p>
+      </header>
 
-    <div class="steps">
-      <ol>
-        <li>Connect your <strong>ESP32-S3 Super Mini</strong> (or compatible ESP32-S3) via USB-C.</li>
-        <li>Ensure you are in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.</li>
-        <li>Select <strong>Stable</strong> or <strong>Beta</strong> below, click <strong>Install Firmware</strong>, and choose your USB serial port.</li>
-        <li id="step4Text">Once flashed, connect your phone to the <strong>NHL-Goal-Light-Setup</strong> Wi-Fi hotspot to enter your home Wi-Fi credentials.</li>
-      </ol>
-    </div>
+      <div class="steps">
+        <ol>
+          <li>Connect your <strong>ESP32-S3 Super Mini</strong> (or compatible ESP32-S3) via USB-C.</li>
+          <li>Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.</li>
+          <li>Select <strong>Stable</strong> or <strong>Beta</strong> below, click <strong>Install Firmware</strong>, and pick your USB serial port.</li>
+          <li id="step4Text">Once flashed, connect your phone to the <strong>NHL-Goal-Light-Setup</strong> Wi-Fi hotspot to enter your home Wi-Fi credentials.</li>
+        </ol>
+      </div>
 
-    <div class="channel-picker" role="group" aria-label="Firmware Release Channel">
-      <button type="button" class="channel-btn active" id="btnChStable" onclick="selectChannel('stable')">
-        <span class="channel-title">🛡️ Stable Release</span>
-        <span class="channel-ver" id="verStable">v1.1.0.6</span>
-      </button>
-      <button type="button" class="channel-btn beta" id="btnChBeta" onclick="selectChannel('beta')">
-        <span class="channel-title">🧪 Beta / Pre-release</span>
-        <span class="channel-ver" id="verBeta">Loading...</span>
-      </button>
-    </div>
-    <div class="channel-note" id="channelNote">Recommended verified release for everyday use.</div>
+      <div class="status-strip" id="channelStatusStrip" role="status" aria-live="polite">
+        <span id="fwChannelLabel">Selected channel: ESP32-S3 Stable</span>
+        <span id="fwVersionText">Loading...</span>
+      </div>
 
-    <div class="button-container">
-      <esp-web-install-button id="installBtn" manifest="../manifest-stable.json">
-        <button slot="activate" class="flash-btn">
-          🚀 Install Firmware
+      <div class="channel-picker" role="group" aria-label="Firmware release channel">
+        <button type="button" class="channel-btn active" id="btnChStable" aria-pressed="true" onclick="selectChannel('stable')">
+          <span class="channel-title">Stable Release</span>
+          <span class="channel-ver" id="verStable">v1.1.0.6</span>
         </button>
-        <span slot="unsupported">
-          ⚠️ Web Serial is not supported in this browser. Please use Chrome, Edge, or Opera on a desktop computer.
-        </span>
-        <span slot="not-allowed">
-          ⚠️ Web Serial requires an HTTPS connection or localhost.
-        </span>
-      </esp-web-install-button>
-    </div>
+        <button type="button" class="channel-btn beta" id="btnChBeta" aria-pressed="false" onclick="selectChannel('beta')">
+          <span class="channel-title">Beta / Pre-release</span>
+          <span class="channel-ver" id="verBeta">Loading...</span>
+        </button>
+      </div>
+      <div class="channel-note" id="channelNote" aria-live="polite">Recommended verified release for everyday use.</div>
 
-    <div class="callout">
-      <strong>⚠️ Hardware Compatibility Note:</strong><br>
-      This build is compiled for the <strong>ESP32-S3</strong> (Xtensa LX7 dual-core with native USB CDC, including the compact ESP32-S3 Super Mini). Traditional ESP32 (LX6) and ESP32-C3 (RISC-V) use different CPU architectures and require distinct binary builds.
-    </div>
+      <div class="button-container">
+        <esp-web-install-button id="installBtn" manifest="../manifest-stable.json">
+          <button slot="activate" class="flash-btn">Install Firmware</button>
+          <span slot="unsupported">Web Serial is not supported in this browser. Use Chrome, Edge, or Opera on a desktop computer.</span>
+          <span slot="not-allowed">Web Serial requires an HTTPS connection or localhost.</span>
+        </esp-web-install-button>
+      </div>
 
-    <div class="footer-note">
-      💡 Ensure your USB-C cable supports data transfer (not a charge-only cable).<br>
+      <div class="callout">
+        <strong>Hardware compatibility:</strong><br>
+        This build is compiled for the <strong>ESP32-S3</strong> (Xtensa LX7 dual-core with native USB CDC, including the ESP32-S3 Super Mini). Traditional ESP32 (LX6) and ESP32-C3 (RISC-V) require distinct binary builds.
+      </div>
+    </main>
+
+    <footer class="page-footer">
+      Ensure your USB-C cable supports data transfer (not charge-only).<br>
       If your board does not appear, hold <strong>BOOT (0)</strong>, click <strong>RST</strong> once, then release <strong>BOOT</strong>.
-    </div>
+    </footer>
   </div>
+
   <script>
     const CHANNELS = {
-      stable: { manifest: '../manifest-stable.json', version: '1.1.0.6' },
-      beta:   { manifest: '../manifest-beta.json',   version: '' }
+      stable: { manifest: '../manifest-stable.json', version: '1.1.0.6', failed: false },
+      beta:   { manifest: '../manifest-beta.json',   version: '',        failed: false }
     };
     let currentChannel = (new URLSearchParams(window.location.search).get('channel') === 'beta') ? 'beta' : 'stable';
 
     function renderChannelUI() {
       const ch = CHANNELS[currentChannel];
-      const badge = document.getElementById('fwVersionBadge');
+      const strip = document.getElementById('channelStatusStrip');
+      const lbl = document.getElementById('fwChannelLabel');
+      const ver = document.getElementById('fwVersionText');
       const btnStable = document.getElementById('btnChStable');
       const btnBeta = document.getElementById('btnChBeta');
       const note = document.getElementById('channelNote');
       const step4 = document.getElementById('step4Text');
       const installBtn = document.getElementById('installBtn');
 
-      if (btnStable) btnStable.classList.toggle('active', currentChannel === 'stable');
-      if (btnBeta) btnBeta.classList.toggle('active', currentChannel === 'beta');
+      if (btnStable) {
+        const isSt = (currentChannel === 'stable');
+        btnStable.classList.toggle('active', isSt);
+        btnStable.setAttribute('aria-pressed', isSt ? 'true' : 'false');
+      }
+      if (btnBeta) {
+        const isBt = (currentChannel === 'beta');
+        btnBeta.classList.toggle('active', isBt);
+        btnBeta.setAttribute('aria-pressed', isBt ? 'true' : 'false');
+      }
       if (installBtn) {
         installBtn.setAttribute('manifest', ch.manifest);
         installBtn.manifest = ch.manifest;
       }
-      if (badge) {
-        badge.classList.toggle('stable', currentChannel === 'stable');
-        const vTxt = ch.version ? ' (v' + ch.version + ')' : '';
-        badge.textContent = (currentChannel === 'stable' ? 'ESP32-S3 STABLE' : 'ESP32-S3 BETA') + vTxt;
-      }
+      if (strip) strip.classList.toggle('beta', currentChannel === 'beta');
+      if (lbl) lbl.textContent = currentChannel === 'stable' ? 'Selected: ESP32-S3 Stable' : 'Selected: ESP32-S3 Beta';
+      if (ver) ver.textContent = ch.version ? 'v' + ch.version : (ch.failed ? 'Unavailable' : 'Loading...');
       if (note) {
-        note.textContent = currentChannel === 'stable'
-          ? 'Recommended verified release for everyday use.'
-          : '1.9 MB Dual-OTA (min_spiffs) + USB Wi-Fi setup. Leave "Erase device" unchecked when upgrading to keep Wi-Fi & settings.';
+        if (ch.failed) {
+          note.className = 'channel-note err';
+          note.textContent = 'Could not load the release manifest. Refresh this page or check your network connection.';
+        } else {
+          note.className = 'channel-note';
+          note.textContent = currentChannel === 'stable'
+            ? 'Recommended verified release for everyday use.'
+            : '1.9 MB Dual-OTA (min_spiffs) with USB Wi-Fi setup. Leave "Erase device" unchecked when upgrading to keep Wi-Fi and settings.';
+        }
       }
       if (step4) {
         step4.innerHTML = currentChannel === 'beta'
-          ? 'Once flashed, click <strong>Next</strong> to connect to your home Wi-Fi over USB, then tap <strong>Visit Device</strong>!'
+          ? 'Once flashed, click <strong>Next</strong> to connect to your home Wi-Fi over USB, then tap <strong>Visit Device</strong>.'
           : 'Once flashed, connect your phone to the <strong>NHL-Goal-Light-Setup</strong> Wi-Fi hotspot to enter your home Wi-Fi credentials.';
       }
     }
@@ -280,15 +327,23 @@
       fetch('../manifest-stable.json?t=' + ts).then(r => r.ok ? r.json() : null).catch(() => null),
       fetch('../manifest-beta.json?t=' + ts).then(r => r.ok ? r.json() : null).catch(() => null)
     ]).then(([st, bt]) => {
+      const elSt = document.getElementById('verStable');
+      const elBt = document.getElementById('verBeta');
       if (st && st.version) {
         CHANNELS.stable.version = st.version;
-        const el = document.getElementById('verStable');
-        if (el) el.textContent = 'v' + st.version;
+        CHANNELS.stable.failed = false;
+        if (elSt) elSt.textContent = 'v' + st.version;
+      } else {
+        CHANNELS.stable.failed = true;
+        if (elSt) elSt.textContent = 'Unavailable';
       }
       if (bt && bt.version) {
         CHANNELS.beta.version = bt.version;
-        const el = document.getElementById('verBeta');
-        if (el) el.textContent = 'v' + bt.version;
+        CHANNELS.beta.failed = false;
+        if (elBt) elBt.textContent = 'v' + bt.version;
+      } else {
+        CHANNELS.beta.failed = true;
+        if (elBt) elBt.textContent = 'Unavailable';
       }
       renderChannelUI();
     });

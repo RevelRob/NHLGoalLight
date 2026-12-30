@@ -1,13 +1,11 @@
 #pragma once
 #include <Arduino.h>
 
-#define FIRMWARE_VERSION     "1.1.0.41-beta"
+#define FIRMWARE_VERSION     "1.1.0.42-beta"
 #define GITHUB_REPO          "RevelRob/NHLGoalLight"
 #define MAX_WLED_DEVICES     4
 
-// =====================================================
-// PIN DEFINITIONS - Tailored for ESP32-S3 Super Mini
-// =====================================================
+// Pin definitions (ESP32-S3 Super Mini default)
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV)
   // ESP32-S3 Super Mini Default Pinout (Matches V3 Carrier PCB Rev 4.12)
@@ -27,7 +25,7 @@
   #define PIN_SD_SCK       12  // GPIO 12 -> MicroSD SCK
   #define PIN_SD_MISO      13  // GPIO 13 -> MicroSD MISO
 
-  // Phase 3: Round Display (Optional / Future)
+  // Round LCD display (GC9A01 7-pin SPI)
   #define PIN_LCD_CS       7   // Display CS
   #define PIN_LCD_DC       6   // Display DC
   #define PIN_LCD_RST      5   // Reset
@@ -57,9 +55,7 @@
   #define PIN_SD_MISO      19
 #endif
 
-// =====================================================
-// HARDWARE DEFAULTS & LED GEOMETRY ENUM
-// =====================================================
+// Hardware defaults and LED geometry enum
 #define NUM_LEDS_DEFAULT     16     // 16 or 24 LED NeoPixel ring
 #define MAX_TOTAL_LEDS       300
 #define DEFAULT_BRIGHTNESS   180    // 0-255 scale
@@ -74,16 +70,12 @@ enum LedLayoutType : uint8_t {
   LED_LAYOUT_RING_SPIRAL  = 4  // Ring + Center Rod Spiral
 };
 
-// =====================================================
-// NETWORK DEFAULTS
-// =====================================================
+// Network defaults
 #define AP_SSID              "NHL-Goal-Light-Setup"
 #define AP_PASSWORD          ""     // Open network for quick mobile setup
 #define MDNS_HOSTNAME        "goallight"
 
-// =====================================================
-// PERSISTENT CONFIGURATION STRUCT
-// =====================================================
+// Persistent configuration struct
 enum AnimSpeedSlot : uint8_t {
   SPD_GOAL_BEACON    = 0,
   SPD_GOAL_STROBE    = 1,
@@ -167,7 +159,7 @@ struct SystemConfig {
   uint8_t celebration_sec;     // 5-30 seconds
   uint8_t effect_style;        // 0=Halogen, 1=Strobe, 2=Breathe, 3=DualSiren, 4=Heartbeat, 5=Chase, 6=Fireworks, 7=Scanner
   bool goal_classic_red;       // false=Team Colours, true=Classic Goal Light Red
-  uint8_t beacon_profile;      // 0=Classic Halogen, 1=Symmetric Smooth, 2=Sharp Tail
+  uint8_t beacon_profile;      // 0=Classic Halogen, 1=Symmetric Smooth, 2=Sharp Tail, 3=Arena Reflector
   bool beacon_dual;            // false=Single reflector, true=Dual opposed reflectors (180 deg)
   bool goal_lights_enabled;
   bool goal_display_enabled;
@@ -301,7 +293,7 @@ inline void clampGeometryConfig(SystemConfig &cfg) {
   if (cfg.buzzer_volume > 5) cfg.buzzer_volume = 0;
   if (cfg.intermission_volume > 5) cfg.intermission_volume = 0;
   if (cfg.win_volume > 5) cfg.win_volume = 0;
-  if (cfg.beacon_profile > 2) cfg.beacon_profile = 0;
+  if (cfg.beacon_profile > 3) cfg.beacon_profile = 0;
   if (cfg.feed_lag_sec > 25) cfg.feed_lag_sec = 25;
   if (cfg.post_game_delay_min > 60) cfg.post_game_delay_min = 60;
   if (cfg.display_sleep_policy > 3) cfg.display_sleep_policy = 0;
@@ -347,8 +339,8 @@ inline void initDefaultConfig(SystemConfig &cfg) {
   cfg.led_layout = LED_LAYOUT_RING;
   cfg.ring_leds = NUM_LEDS_DEFAULT;
   cfg.strip_leds = 8;
-  cfg.spiral_leds = 30;
-  cfg.spiral_turns = 4;
+  cfg.spiral_leds = 40;
+  cfg.spiral_turns = 8;
   cfg.led_ring_first = true;
   cfg.led_ring_offset = 0;
   cfg.led_reverse = false;

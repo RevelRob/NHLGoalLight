@@ -20,9 +20,7 @@
 #include "WebPortal.h"
 #include "AppIcon.h"
 
-// =====================================================
-// GLOBAL OBJECTS
-// =====================================================
+// Global objects
 Preferences prefs;
 WebServer server(80);
 DNSServer dnsServer;
@@ -140,9 +138,7 @@ String buildGameMuteJson() {
   return s;
 }
 
-// =====================================================
-// FORWARD DECLARATIONS
-// =====================================================
+// Forward declarations
 void loadConfiguration();
 void saveConfiguration();
 void setupNetwork();
@@ -160,9 +156,7 @@ void parseSoundNamesJson(const String &body, SystemConfig &cfg);
 void applyTimezoneConfig();
 bool evaluateDisplayPolicySleep(const GameStatus &gs);
 
-// =====================================================
-// SAFE STRING & JSON HELPERS
-// =====================================================
+// Safe string and JSON helpers
 void safeStrCopy(char *dst, const char *src, size_t dstSize) {
   if (!dst || dstSize == 0) return;
   if (!src) {
@@ -339,9 +333,7 @@ void generateHostname(const char* name, char* out, size_t maxLen) {
   }
 }
 
-// =====================================================
-// CLOUD OTA PROGRESS STATE
-// =====================================================
+// Cloud OTA progress state
 struct CloudOtaProgress {
   volatile bool inProgress = false;
   volatile int percent = 0;
@@ -361,9 +353,7 @@ void setOtaMessage(const char* msg) {
   portEXIT_CRITICAL(&otaMux);
 }
 
-// =====================================================
-// BACKGROUND GITHUB RELEASE CHECKER (STABLE & BETA)
-// =====================================================
+// Background GitHub release checker (Stable and Beta)
 struct OtaCheckState {
   bool checking = false;
   bool checkedOnce = false;
@@ -634,9 +624,7 @@ void otaCheckWorkerTask(void *pv) {
   }
 }
 
-// =====================================================
-// SETUP
-// =====================================================
+// Setup
 void setup() {
   Serial.begin(115200);
   delay(100);
@@ -771,9 +759,7 @@ bool improvProvision(const String &ssid, const String &pass, String &outUrl) {
   return false;
 }
 
-// =====================================================
-// MAIN LOOP (Non-blocking Core 1)
-// =====================================================
+// Main loop (non-blocking Core 1)
 void loop() {
   unsigned long now = millis();
 
@@ -788,20 +774,20 @@ void loop() {
     ESP.restart();
   }
 
-  // 1. Process physical button (supports external pin 9 and on-board pin 0)
+  // Process physical button (supports external pin 9 and on-board pin 0)
   handleButton(now);
 
-  // 2. Process DNS server if in AP mode (captive portal)
+  // Process DNS server if in AP mode (captive portal)
   if (isApMode || WiFi.getMode() == WIFI_MODE_AP || WiFi.getMode() == WIFI_MODE_APSTA) {
     dnsServer.processNextRequest();
   }
 
-  // 3. Process Web Server requests & interleave LED frames for WLED-smooth 71 FPS
+  // Process Web Server requests & interleave LED frames for WLED-smooth 71 FPS
   leds.update();
   server.handleClient();
   leds.update();
 
-  // 5. Update NHL Game Clock ticker & GC9A01 Display (plus sleep policy check)
+  // Update NHL Game Clock ticker & GC9A01 Display (plus sleep policy check)
   nhl.tick();
   static unsigned long lastDispTickMs = 0;
   static unsigned long lastPolicyEvalMs = 0;
@@ -888,7 +874,7 @@ void loop() {
     return;
   }
 
-  // 6. Check Wi-Fi reconnection if lost; if lost > 45s, activate Captive Portal AP
+  // Check Wi-Fi reconnection if lost; if lost > 45s, activate Captive Portal AP
   static unsigned long disconnectStartTime = 0;
   if (WiFi.status() != WL_CONNECTED) {
     if (disconnectStartTime == 0) {
@@ -995,9 +981,7 @@ void loop() {
   }
 }
 
-// =====================================================
-// DISPLAY SLEEP POLICY & EVENT ACTIONS
-// =====================================================
+// Display sleep policy and event actions
 void applyTimezoneConfig() {
   configTime((long)config.tz_offset_min * 60L, 0, "pool.ntp.org", "time.google.com");
 }
@@ -1113,9 +1097,7 @@ void triggerPeriodAction() {
                config.buzzer_effect, config.buzzer_sound_id, gameMuteMask);
 }
 
-// =====================================================
-// BUTTON LOGIC
-// =====================================================
+// Button logic
 void handleButton(unsigned long now) {
   if (now < buttonLockoutUntil) return;
 
@@ -1167,9 +1149,7 @@ void handleButton(unsigned long now) {
   }
 }
 
-// =====================================================
-// NETWORK & WEB SERVER
-// =====================================================
+// Network and web server
 void setupNetwork() {
   IPAddress apIP(192, 168, 4, 1);
   IPAddress netMsk(255, 255, 255, 0);
@@ -1888,7 +1868,7 @@ void setupWebServer() {
     if (jsonExtractInt(body, "hornDuration", iVal)) config.celebration_sec = (uint8_t)constrain(iVal, 5, 30);
     if (jsonExtractInt(body, "effectStyle", iVal)) config.effect_style = (uint8_t)constrain(iVal, 0, 7);
     if (jsonExtractBool(body, "goalClassicRed", bVal)) config.goal_classic_red = bVal;
-    if (jsonExtractInt(body, "beaconProfile", iVal)) config.beacon_profile = (uint8_t)constrain(iVal, 0, 2);
+    if (jsonExtractInt(body, "beaconProfile", iVal)) config.beacon_profile = (uint8_t)constrain(iVal, 0, 3);
     if (jsonExtractBool(body, "beaconDual", bVal)) config.beacon_dual = bVal;
     if (jsonExtractBool(body, "goalLightsEnabled", bVal)) config.goal_lights_enabled = bVal;
     if (jsonExtractBool(body, "goalDisplayEnabled", bVal)) config.goal_display_enabled = bVal;
@@ -2399,7 +2379,7 @@ void setupWebServer() {
       if (jsonExtractInt(body, "speed", iVal)) testSpeed = (uint8_t)constrain(iVal, 25, 250);
       if (jsonExtractInt(body, "soundId", iVal)) soundOverride = constrain(iVal, 0, 13);
       if (jsonExtractInt(body, "volume", iVal)) volOverride = (uint8_t)constrain(iVal, 0, 5);
-      if (jsonExtractInt(body, "beaconProfile", iVal)) testBcnProf = (int8_t)constrain(iVal, 0, 2);
+      if (jsonExtractInt(body, "beaconProfile", iVal)) testBcnProf = (int8_t)constrain(iVal, 0, 3);
       if (jsonExtractBool(body, "beaconDual", bVal)) testBcnDual = bVal ? 1 : 0;
       if (jsonExtractBool(body, "goalClassicRed", bVal)) testGoalRed = bVal ? 1 : 0;
     }
@@ -3033,9 +3013,7 @@ void setupWebServer() {
   Serial.println("[WebServer] HTTP server started on port 80.");
 }
 
-// =====================================================
-// NVS STORAGE (PREFERENCES)
-// =====================================================
+// NVS storage (Preferences)
 void loadConfiguration() {
   initDefaultConfig(config);
   prefs.begin("goallight", false);
@@ -3068,8 +3046,8 @@ void loadConfiguration() {
   uint16_t legacyTotal = prefs.getUShort("n_leds", NUM_LEDS_DEFAULT);
   config.ring_leds = prefs.isKey("ring_leds") ? prefs.getUShort("ring_leds", NUM_LEDS_DEFAULT) : legacyTotal;
   config.strip_leds = prefs.getUShort("strip_leds", 8);
-  config.spiral_leds = prefs.getUShort("spiral_leds", 30);
-  config.spiral_turns = prefs.getUChar("spiral_turns", 4);
+  config.spiral_leds = prefs.getUShort("spiral_leds", 40);
+  config.spiral_turns = prefs.getUChar("spiral_turns", 8);
   config.led_ring_first = prefs.getBool("ring_first", true);
   config.led_ring_offset = prefs.getUShort("ring_off", 0);
   config.led_reverse = prefs.getBool("led_rev", false);
